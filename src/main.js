@@ -1,6 +1,6 @@
 const { app, BrowserWindow, ipcMain, session, shell, protocol, net, Menu } = require('electron');
 const path = require('path'), { pathToFileURL } = require('url');
-const { readPlaylist } = require('./spotify'), update = require('./update');
+const { readPlaylist } = require('./spotify'), update = require('./update'), discord = require('./discord');
 const SITE = 'https://soundcloud.com', API = 'https://api-v2.soundcloud.com', ORIGIN = 'app://nimbus';
 let win, helper, loginWin, sc, clientId;
 
@@ -105,6 +105,9 @@ handle('lyrics', async (kind, q) => { // открытая база тексто�
 handle('updateCheck', update.check);
 handle('updateInstall', update.install);
 handle('ready', () => { update.started(); return update.version; });
+handle('discord', id => discord.setup(id));
+handle('discordStatus', () => discord.status());
+handle('presence', p => { discord.show(p); return true; });
 handle('open', url => { if (okHost(url, isSC)) shell.openExternal(url); return true; });
 
 app.whenReady().then(() => {

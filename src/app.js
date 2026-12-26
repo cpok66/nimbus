@@ -6,7 +6,7 @@ const ICON = {
   next: '<path class="f" d="M5 5l10 7-10 7z"/><path d="M18 5v14"/>', prev: '<path class="f" d="M19 5L9 12l10 7z"/><path d="M6 5v14"/>', shuffle: '<path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/>',
   repeat: '<path d="M4 12V9a2 2 0 0 1 2-2h13l-3-3M20 12v3a2 2 0 0 1-2 2H5l3 3"/>', one: '<path d="M4 12V9a2 2 0 0 1 2-2h13l-3-3M20 12v3a2 2 0 0 1-2 2H5l3 3M12 10v4"/>',
   vol: '<path class="f" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>', mute: '<path class="f" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
-  list: '<path d="M4 6h16M4 12h16M4 18h10"/>', more: '<circle class="f" cx="5" cy="12" r="1"/><circle class="f" cx="12" cy="12" r="1"/><circle class="f" cx="19" cy="12" r="1"/>', note: '<path d="M9 18V6l10-2v12"/><circle class="f" cx="6.5" cy="18" r="2.5"/><circle class="f" cx="16.5" cy="16" r="2.5"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', text: '<path d="M4 6h16M4 11h11M4 16h14M4 21h7"/>', full: '<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>', panel: '<path d="M4 5h16v14H4zM14.5 5v14"/>', back: '<path d="M15 5l-7 7 7 7"/>'
+  list: '<path d="M4 6h16M4 12h16M4 18h10"/>', more: '<circle class="f" cx="5" cy="12" r="1"/><circle class="f" cx="12" cy="12" r="1"/><circle class="f" cx="19" cy="12" r="1"/>', note: '<path d="M9 18V6l10-2v12"/><circle class="f" cx="6.5" cy="18" r="2.5"/><circle class="f" cx="16.5" cy="16" r="2.5"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', text: '<path d="M4 6h16M4 11h11M4 16h14M4 21h7"/>', full: '<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>', panel: '<path d="M4 5h16v14H4zM14.5 5v14"/>', back: '<path d="M15 5l-7 7 7 7"/>'
 };
 const icon = n => { const s = document.createElement('span'); s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[n] + '</svg>'; return s.firstChild; };
 const ib = (name, label, onclick, cls = '') => el('button', { className: cls, title: label, ariaLabel: label, onclick }, icon(name));
@@ -108,8 +108,9 @@ async function waveOf(t) {
   return waves.get(t.id);
 }
 // ---------- текст песни ----------
-const Lyrics = (() => {
-  const cache = new Map(), chosen = store.get('lyrics', {}); let box, t, lines = null, rows = [], at = -2, hold = 0, timer, gen = 0;
+const lyricCache = new Map(), lyricChosen = store.get('lyrics', {});
+function makeLyrics(small) { // small: карточка в панели справа
+  const cache = lyricCache, chosen = lyricChosen, self = {}; let box, t, lines = null, rows = [], at = -2, hold = 0, timer, gen = 0;
   const clean = s => s.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/\s(prod|feat|ft)\.?\s.*$/i, ' ').replace(/\s+/g, ' ').trim() || s;
   const parse = s => { const out = []; for (const l of (s || '').split('\n')) { const text = l.replace(/\[[^\]]*\]/g, '').trim(); for (const m of l.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)) out.push({ at: m[1] * 60 + +m[2], text }); } return out.sort((a, b) => a.at - b.at); };
   const len = t => (t.full_duration || t.duration || 0) / 1000, close = (l, t) => Math.abs(l.duration - len(t)) <= 3 && t.policy !== 'SNIP';
@@ -125,7 +126,9 @@ const Lyrics = (() => {
   }
   const again = text => el('button', { className: 'lnk', textContent: text, onclick: () => manual() });
   function draw(l) {
+    box.closest('.lcard')?.classList.toggle('none', !l || !!l.instrumental);
     lines = null; rows = []; at = -2; box.scrollTop = 0; box.className = 'lyr';
+    if (small && (!l || l.instrumental)) return box.replaceChildren(el('p', { className: 'info', textContent: l ? 'В этом треке нет слов.' : 'Текст не нашёлся.' }));
     if (!l) return manual('Текст сам не нашёлся. Попробуй написать по-другому:');
     if (l.instrumental) return box.replaceChildren(el('p', { className: 'info', textContent: 'В этом треке нет слов.' }), again('Найти другой текст'));
     const sync = parse(l.syncedLyrics);
@@ -134,35 +137,38 @@ const Lyrics = (() => {
       rows = sync.map(x => el('button', { className: 'line', textContent: x.text || '♪', onclick: () => { if (Player.audio.src) { Player.audio.currentTime = x.at; hold = 0; step(); } } }));
       box.replaceChildren(...rows);
     } else box.replaceChildren(el('div', { className: 'plain', textContent: l.plainLyrics || sync.map(x => x.text).join('\n') }));
-    box.append(el('p', { className: 'info' }, 'Текст из LRCLIB. ', again('Не тот текст?'))); step();
+    if (!small) box.append(el('p', { className: 'info' }, 'Текст из LRCLIB. ', again('Не тот текст?'))); step();
   }
   function manual(why) {
     lines = null; const mine = t, res = el('div'), inp = el('input', { className: 'field', ariaLabel: 'Поиск текста', value: ((t.user?.username || '') + ' ' + clean(t.title)).trim() });
     const run = async () => { res.replaceChildren(el('p', { className: 'info', textContent: 'Ищу…' }));
       try { const f = (await call('lyrics', 'search', inp.value)).filter(has); if (mine !== t) return;
-        res.replaceChildren(...(f.length ? f.slice(0, 12).map(l => el('button', { className: 'mini', onclick: () => { chosen[t.id] = l.id; store.set('lyrics', chosen); cache.set(t.id, l); draw(l); } }, el('div', { className: 't' }, el('b', { textContent: l.trackName || l.name }), el('small', { textContent: (l.artistName || '') + ', ' + time(l.duration * 1000) + (l.syncedLyrics ? ', по строчкам' : '') })))) : [el('p', { className: 'info', textContent: 'Ничего не нашлось.' })]));
+        res.replaceChildren(...(f.length ? f.slice(0, 12).map(l => el('button', { className: 'mini', onclick: () => { chosen[t.id] = l.id; store.set('lyrics', chosen); cache.set(t.id, Promise.resolve(l)); draw(l); if (Player.cur()?.id === t.id) panelLyrics.reload(); } }, el('div', { className: 't' }, el('b', { textContent: l.trackName || l.name }), el('small', { textContent: (l.artistName || '') + ', ' + time(l.duration * 1000) + (l.syncedLyrics ? ', по строчкам' : '') })))) : [el('p', { className: 'info', textContent: 'Ничего не нашлось.' })]));
       } catch (e) { res.replaceChildren(el('p', { className: 'info', textContent: e.message })); } };
     box.className = 'lyr'; box.replaceChildren(el('form', { className: 'hunt', onsubmit: e => { e.preventDefault(); run(); } }, el('p', { textContent: why || 'Исполнитель и название:' }), inp, el('button', { className: 'btn', textContent: 'Найти текст' })), res);
   }
-  function step() {
+  function step(jump) {
     if (!lines || !box?.isConnected) return;
     const now = Player.audio.currentTime + .15; let i = lines.length - 1; while (i >= 0 && lines[i].at > now) i--;
     if (i === at && !(hold && Date.now() > hold)) return;
     if (i !== at) { rows[at]?.classList.remove('on'); rows.forEach((r, k) => r.classList.toggle('past', k < i)); rows[i]?.classList.add('on'); at = i; }
     if (Date.now() < hold) return; hold = 0; // пока сам листаешь, текст не прыгает
-    const r = rows[Math.max(0, i)]; box.scrollTo({ top: r.offsetTop - box.clientHeight * .38, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    const r = rows[Math.max(0, i)]; box.scrollTo({ top: r.offsetTop - box.clientHeight * (small ? .3 : .38), behavior: jump || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
-  return {
+  return Object.assign(self, {
     async open(track, target) {
-      const my = ++gen; box = target; t = track; lines = null; clearInterval(timer); timer = setInterval(step, 120);
+      const my = ++gen; box = target; t = track; lines = null; clearInterval(timer); timer = setInterval(() => step(), 120);
       box.onwheel = box.onpointerdown = () => { hold = Date.now() + 4000; };
       box.replaceChildren(el('p', { className: 'info', textContent: 'Ищу текст…' }));
-      try { if (!cache.has(t.id)) { const l = await find(track); cache.set(track.id, l); } if (my === gen) draw(cache.get(track.id)); }
-      catch (e) { if (my === gen) box.replaceChildren(el('p', { className: 'info', textContent: e.message }), el('button', { className: 'btn', textContent: 'Попробовать ещё раз', onclick: () => Lyrics.open(track, target) })); }
+      try { if (!cache.has(t.id)) { const p = find(track); cache.set(track.id, p); p.catch(() => cache.delete(track.id)); } const l = await cache.get(track.id); if (my === gen) draw(l); }
+      catch (e) { if (my === gen) box.replaceChildren(el('p', { className: 'info', textContent: e.message }), el('button', { className: 'btn', textContent: 'Попробовать ещё раз', onclick: () => self.open(track, target) })); }
     },
-    close() { gen++; clearInterval(timer); lines = null; }
-  };
-})();
+    close() { gen++; clearInterval(timer); lines = null; },
+    reload() { if (t && box) self.open(t, box); },
+    recenter() { at = -2; step(true); }
+  });
+}
+const Lyrics = makeLyrics(false), panelLyrics = makeLyrics(true);
 
 function buildBar() {
   const A = Player.audio, seek = el('input', { type: 'range', min: 0, max: 1000, value: 0, ariaLabel: 'Перемотка' }), vol = el('input', { className: 'vol', type: 'range', min: 0, max: 100, ariaLabel: 'Громкость' });
@@ -190,14 +196,15 @@ function buildBar() {
   A.ontimeupdate = A.ondurationchange = tick; new ResizeObserver(paint).observe(wv);
   $('#bar').append(el('div', { className: 'ctl' }, sh, ib('prev', 'Назад', Player.prev), play, ib('next', 'Дальше', Player.next), rp), el('div', { className: 'seek' }, t0, wv, t1), el('div', { className: 'right' }, tx, ql, fs, mute, vol));
 
+  const lbox = el('div', { className: 'lyr' }), lcard = el('section', { className: 'lcard' }, el('header', {}, el('h3', { textContent: 'Текст' }), ib('full', 'Текст на весь экран', () => fullscreen('text'), 'rnd')), lbox); let lfor;
   function paintNow() {
     const n = $('#now'), S = Player.S, t = Player.cur(); n.hidden = !t || !store.get('panel', innerWidth > 1100); ql.className = n.hidden ? '' : 'on';
-    const k = [t?.id, S.pos, S.queue.length, S.shuffle, liked.has(t?.id), n.hidden].join(); if (k === key || n.hidden) return; key = k;
+    const k = [t?.id, S.pos, S.queue.length, S.shuffle, liked.has(t?.id), n.hidden].join(); if (n.hidden) { panelLyrics.close(); lfor = null; key = ''; return; } if (k === key) return; key = k;
     const rest = S.queue.slice(S.pos + 1, S.pos + 40);
     n.replaceChildren(el('button', { className: 'cover', ariaLabel: 'Обложка на весь экран', onclick: () => fullscreen() }, art(t, 't500x500')),
-      el('div', { className: 'who' }, el('div', { className: 't' }, el('b', { textContent: t.title }), artist(t)), likeBtn(t)), el('button', { className: 'words', onclick: () => fullscreen('text') }, icon('text'), 'Текст песни'), rest.length ? el('h3', { textContent: 'Дальше' }) : '',
+      el('div', { className: 'who' }, el('div', { className: 't' }, el('b', { textContent: t.title }), artist(t)), likeBtn(t)), lcard, rest.length ? el('h3', { textContent: 'Дальше' }) : '',
       ...rest.map((q, i) => el('div', { className: 'mini' }, art(q, 't120x120'), el('button', { className: 't', onclick: () => Player.jump(S.pos + 1 + i) }, el('b', { textContent: q.title }), el('small', { textContent: q.user?.username || '' })), el('button', { className: 'x dim', textContent: '✕', ariaLabel: 'Убрать из очереди', onclick: () => Player.remove(S.pos + 1 + i) }))));
-    n.scrollTop = 0;
+    if (lfor !== t.id) { lfor = t.id; n.scrollTop = 0; panelLyrics.open(t, lbox); } else panelLyrics.recenter();
   }
   let mode = '';
   function fullscreen(want = 'cover', keep) { // want: обложка или текст
@@ -362,6 +369,15 @@ const pages = {
       pop.length > 0 && el('h2', { textContent: 'Популярное' }), pop.length > 0 && trackList(pop), al.length > 0 && el('h2', { textContent: 'Альбомы' }), al.length > 0 && grid(al, true),
       fresh.length > 0 && el('h2', { textContent: 'Новое' }), fresh.length > 0 && trackList(fresh), pl.length > 0 && el('h2', { textContent: 'Плейлисты' }), pl.length > 0 && grid(pl, true)].filter(Boolean);
   },
+  async settings() {
+    const c = Presence.cfg, on = el('input', { type: 'checkbox', checked: c.on }), id = el('input', { className: 'field', placeholder: 'Application ID, 17–20 цифр', value: c.id, ariaLabel: 'Application ID', inputMode: 'numeric' }), st = el('div', { className: 'dim', role: 'status' }), my = view;
+    const text = { off: 'Выключено.', wait: 'Подключаюсь к Discord…', on: 'Работает. Включи трек и посмотри свой профиль.', closed: 'Discord не найден. Открой его на этом компьютере, Nimbus подключится сам.', bad: 'Discord не знает такой ID. Проверь, что скопировал Application ID.' };
+    const show = async () => { if (my !== view) return clearInterval(tm); const s = await call('discordStatus').catch(() => 'off'); st.textContent = on.checked && !/^\d{17,20}$/.test(id.value.trim()) ? 'Вставь Application ID, там только цифры.' : text[s]; st.className = s === 'bad' ? 'bad' : 'dim'; };
+    const save = async () => { await Presence.save({ on: on.checked, id: /^\d{17,20}$/.test(id.value.trim()) ? id.value.trim() : '' }); show(); };
+    const tm = setInterval(show, 1000); on.onchange = save; id.oninput = save; show();
+    return [el('div', { className: 'imp' }, el('h1', { textContent: 'Настройки' }), el('h2', { textContent: 'Discord', style: 'margin:14px 0 0' }), el('label', {}, on, 'Показывать в Discord, что я слушаю'), id, st,
+      el('div', { className: 'dim', textContent: 'Статус виден, только пока играет музыка. На паузе он пропадает.' }))];
+  },
   move: async () => [importer]
 };
 const head = (o, sub, list, round) => { const n = o.title || o.username;
@@ -388,6 +404,29 @@ let typing; box.oninput = () => { clearTimeout(typing); typing = setTimeout(() =
 $('#top').append(el('div', { className: 'brand' }, el('img', { src: 'icon.png', alt: '' }), 'Nimbus'), el('div', { className: 'mid0' }, bk, hm, el('div', { className: 'find' }, icon('search'), box)), acct);
 
 // ---------- аккаунт ----------
+// ---------- статус в Discord ----------
+const Presence = (() => {
+  const A = Player.audio, cfg = store.get('discord', { on: false, id: '' }); let shown = null, off = null;
+  const active = () => cfg.on && cfg.id;
+  function push(force) {
+    clearTimeout(off); off = null; if (!active()) return;
+    const t = Player.cur(); force = force === true;
+    if (!t || A.paused || A.ended || A.readyState < 3) { // короткая пауза между треками не мигает
+      off = setTimeout(() => { if (shown) { shown = null; call('presence', null).catch(() => {}); } }, A.paused && !Player.S.loading ? 250 : 1500); return;
+    }
+    const start = Date.now() - A.currentTime * 1000, duration = (isFinite(A.duration) && A.duration ? A.duration : (t.duration || 0) / 1000) * 1000; if (!duration) return;
+    if (!force && shown && shown.id === t.id && Math.abs(shown.start - start) < 300 && Math.abs(shown.duration - duration) < 1000) return;
+    shown = { id: t.id, start, duration }; const open = t.sharing !== 'private';
+    call('presence', { title: t.title, artist: t.user?.username || '', start, duration, url: open ? (t.permalink_url || '').split('?')[0] : '', artistUrl: open ? t.user?.permalink_url : '', cover: cover(t, 't500x500') }).catch(() => {});
+  }
+  let settle; const soon = () => { clearTimeout(settle); settle = setTimeout(push, 350); }; // ждём, пока звук реально пойдёт
+  for (const e of ['playing', 'seeked', 'durationchange']) A.addEventListener(e, soon);
+  for (const e of ['pause', 'waiting', 'ended']) A.addEventListener(e, () => { clearTimeout(settle); push(); });
+  setInterval(() => { if (!off) push(); }, 1000); // если звук подвис или сбился, время в Discord поправится само
+  const apply = () => { shown = null; return call('discord', active() ? cfg.id : '').then(() => push(true)); };
+  return { cfg, apply, save(v) { Object.assign(cfg, v); store.set('discord', cfg); return apply(); } };
+})();
+
 // ---------- обновления ----------
 let upd = null, version = '', updBusy = false;
 async function checkUpdate(quiet) {
@@ -410,7 +449,8 @@ function drawSide() {
   $('#side').replaceChildren(el('h2', { textContent: 'Моя музыка' }), el('div', { id: 'mine' }, fav, allSets().map(p => row(p, art(p, 't120x120'), p.title, tracksN(p.local ? p.tracks.length : p.track_count || 0), () => openSet(p)))), mv,
     upd?.version ? el('button', { className: 'move new', disabled: updBusy, title: upd.notes, onclick: doUpdate }, icon('down'), el('div', { className: 't' }, el('span', { textContent: updBusy ? 'Обновляю…' : 'Обновить до ' + upd.version }), upd.notes && el('small', { textContent: upd.notes })))
       : el('button', { className: 'ver', disabled: updBusy, onclick: () => checkUpdate() }, updBusy ? 'Проверяю…' : 'Проверить обновления', el('span', { textContent: version })));
-  acct.replaceChildren(me ? el('button', { className: 'ava', title: me.username, ariaLabel: 'Аккаунт ' + me.username, onclick: e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 230, r.bottom + 6, [['Мой профиль', () => go('user', me.id)], [me.guest ? 'Отключить профиль' : 'Выйти', signOut]]); } }, art(me, 't120x120')) : el('button', { className: 'pill', textContent: 'Подключить', onclick: () => go('login') }));
+  const gear = ib('gear', 'Настройки', () => go('settings'), 'rnd'); gear.dataset.p = 'settings';
+  acct.replaceChildren(gear, me ? el('button', { className: 'ava', title: me.username, ariaLabel: 'Аккаунт ' + me.username, onclick: e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 230, r.bottom + 6, [['Мой профиль', () => go('user', me.id)], [me.guest ? 'Отключить профиль' : 'Выйти', signOut]]); } }, art(me, 't120x120')) : el('button', { className: 'pill', textContent: 'Подключить', onclick: () => go('login') }));
   document.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === current.split(':')[0]));
   document.querySelectorAll('#mine [data-id]').forEach(b => b.classList.toggle('on', current === 'set:' + b.dataset.id));
 }
@@ -500,4 +540,4 @@ addEventListener('mouseup', e => { if (e.button === 3) goBack(); });
 buildBar(); drawSide();
 const saved = store.get('queue'); if (saved?.q?.length && saved.q[saved.pos]) Player.restore(saved.q, saved.pos);
 loadMe().catch(fail); go('home');
-call('ready').then(v => { version = v; drawSide(); }); setTimeout(() => checkUpdate(true), 4000); setInterval(() => { if (!upd?.version) checkUpdate(true); }, 3 * 3600e3);
+Presence.apply().catch(() => {}); call('ready').then(v => { version = v; drawSide(); }); setTimeout(() => checkUpdate(true), 4000); setInterval(() => { if (!upd?.version) checkUpdate(true); }, 3 * 3600e3);
