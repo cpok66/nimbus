@@ -340,9 +340,8 @@ const pages = {
       b.disabled = true;
       try { const u = await get('/resolve', { url: 'https://soundcloud.com/' + nick }); if (u.kind !== 'user') throw Error('Это ссылка не на профиль.'); store.set('profile', u.id); await loadMe(); toast('Подключил профиль ' + u.username); go('home'); }
       catch (err) { msg.textContent = err.status === 404 ? 'Такого профиля нет. Проверь ссылку.' : err.message; } b.disabled = false;
-    } }, el('h1', { textContent: 'Подключить SoundCloud' }), el('div', { className: 'dim', textContent: 'Вставь ссылку на свой профиль. Пароль не нужен. Появятся твои открытые плейлисты и лайки, а новые лайки и плейлисты будут храниться в Nimbus.' }), inp, el('div', {}, b), msg);
-    const site = el('div', { className: 'imp', style: 'margin-top:44px' }, el('div', { className: 'dim', textContent: 'Можно войти и через сайт, тогда лайки сохранятся в самом SoundCloud. Но SoundCloud иногда блокирует это окно («You have been blocked»). Тогда подключай профиль по ссылке.' }), el('div', {}, el('button', { className: 'btn sec', style: 'margin:0', textContent: 'Войти через сайт', onclick: signIn })));
-    return [f, site];
+    } }, el('h1', { textContent: 'Подключить SoundCloud' }), el('div', { className: 'dim', textContent: 'Вставь ссылку на свой профиль. Входить и вводить пароль не нужно. Появятся твои открытые плейлисты и лайки, а новые лайки и плейлисты будут храниться в Nimbus.' }), inp, el('div', {}, b), msg);
+    return [f];
   },
   async set(id) {
     const o = own.sets.find(p => p.id === id);
@@ -432,7 +431,6 @@ async function loadMe() {
   }
   drawSide();
 }
-async function signIn() { try { if (await call('login')) { await loadMe(); go('home'); } } catch (e) { fail(e); } }
 async function signOut() { try { store.set('profile', null); await call('logout'); await loadMe(); go('home'); } catch (e) { fail(e); } }
 
 // ---------- перенос из Spotify ----------
