@@ -1,0 +1,38 @@
+{
+  "name": "nimbus-music",
+  "productName": "Nimbus",
+  "version": "1.4.0",
+  "author": "cpok66",
+  "description": "Плеер для SoundCloud",
+  "main": "src/boot.js",
+  "devDependencies": {
+    "@fontsource-variable/onest": "^6.0.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "hls.js": "1.7.5"
+  },
+  "build": {
+    "appId": "ru.cpok66.nimbus",
+    "files": [
+      "src/**/*"
+    ],
+    "electronLanguages": [
+      "ru",
+      "en-US"
+    ],
+    "compression": "maximum",
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "artifactName": "Nimbus-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "runAfterFinish": true,
+      "shortcutName": "Nimbus"
+    },
+    "publish": null
+  }
+}

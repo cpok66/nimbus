@@ -1,0 +1,133 @@
+const { app, BrowserWindow, ipcMain, session, shell, protocol, net, Menu } = require('electron');
+const path = require('path'), { pathToFileURL } = require('url');
+const { readPlaylist } = require('./spotify'), update = require('./update');
+const SITE = 'https://soundcloud.com', API = 'https://api-v2.soundcloud.com', ORIGIN = 'app://nimbus';
+let win, helper, loginWin, sc, clientId;
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('window-all-closed', () => app.quit());
+
+const cookie = async name => (await sc.cookies.get({ url: SITE, name }))[0]?.value || null;
+const okHost = (u, test) => { try { const x = new URL(u); return x.protocol === 'https:' && test(x.hostname); } catch { return false; } };
+const isSC = h => h === 'soundcloud.com' || h.endsWith('.soundcloud.com');
+
+async function getClientId(fresh) {
+  if (clientId && !fresh) return clientId;
+  const html = await (await sc.fetch(SITE + '/discover')).text();
+  const id = html.match(/"hydratable":"apiClient","data":\{"id":"(\w{20,})"/)?.[1];
+  if (!id) throw Error('SoundCloud не открылся. Проверь интернет или VPN.');
+  return clientId = id;
+}
+
+async function read(url, again) {
+  const u = new URL(url);
+  u.searchParams.set('client_id', await getClientId(again));
+  const token = await cookie('oauth_token');
+  const r = await sc.fetch(u.href, { headers: token ? { Authorization: 'OAuth ' + token } : {} });
+  if (r.status === 401 && !again) return read(url, true);
+  return { status: r.status, data: await r.json().catch(() => null) };
+}
+
+// Изменения (лайки, плейлисты) отправляются из настоящей страницы SoundCloud, где пользователь уже вошёл.
+async function write(method, url, body) {
+  const token = await cookie('oauth_token');
+  if (!token) return { status: 401 };
+  if (!helper || helper.isDestroyed()) {
+    helper = siteWindow({ show: false, title: 'SoundCloud' });
+    helper.webContents.setAudioMuted(true);
+    helper.on('close', e => { if (win && !win.isDestroyed()) { e.preventDefault(); helper.hide(); } });
+    try { await helper.loadURL(SITE + '/discover'); } catch (e) { helper.destroy(); throw e; }
+  }
+  const u = new URL(url); u.searchParams.set('client_id', await getClientId());
+  const args = { url: u.href, method, body: body ?? null, token, dd: await cookie('datadome') };
+  return helper.webContents.executeJavaScript(`(async a => {
+    const headers = { Authorization: 'OAuth ' + a.token };
+    if (a.body) headers['Content-Type'] = 'application/json';
+    if (a.dd) headers['x-datadome-clientid'] = a.dd;
+    const r = await fetch(a.url, { method: a.method, headers, body: a.body ? JSON.stringify(a.body) : undefined });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  })(${JSON.stringify(args)})`);
+}
+
+function siteWindow(opts) {
+  const w = new BrowserWindow({ width: 1000, height: 760, autoHideMenuBar: true, ...opts,
+    webPreferences: { session: sc, sandbox: true, backgroundThrottling: false } });
+  w.webContents.setWindowOpenHandler(({ url }) => ({ action: /^https:/.test(url) || url === 'about:blank' ? 'allow' : 'deny',
+    overrideBrowserWindowOptions: { autoHideMenuBar: true } }));
+  return w;
+}
+
+function login() {
+  if (loginWin) { loginWin.focus(); return loginWin.result; }
+  const w = loginWin = siteWindow({ parent: win, title: 'Вход в SoundCloud' });
+  w.result = new Promise(done => {
+    const changed = (_, c, why, removed) => {
+      if (c.name === 'oauth_token' && !removed && c.value) setTimeout(() => { if (!w.isDestroyed()) w.close(); }, 1500);
+    };
+    sc.cookies.on('changed', changed);
+    w.on('closed', async () => { loginWin = null; sc.cookies.off('changed', changed); await sc.cookies.flushStore(); done(!!await cookie('oauth_token')); });
+  });
+  w.loadURL(SITE + '/signin').catch(() => {});
+  return w.result;
+}
+
+function handle(name, fn) {
+  ipcMain.handle(name, async (e, ...a) => {
+    if (!e.senderFrame?.url.startsWith(ORIGIN + '/')) return { error: 'Нет доступа' };
+    try { return { ok: await fn(...a) }; }
+    catch (err) { return { error: /net::|fetch failed|Failed to fetch/.test(err.message) ? 'Нет связи с SoundCloud. Проверь интернет или VPN.' : err.message }; }
+  });
+}
+handle('api', (method, url, body) => {
+  const full = url.startsWith('/') ? API + url : url;
+  if (!okHost(full, h => h === 'api-v2.soundcloud.com')) throw Error('Неверный адрес');
+  if (method === 'GET') return read(full);
+  if (!['POST', 'PUT', 'DELETE'].includes(method)) throw Error('Неверный запрос');
+  return write(method, full, body);
+});
+handle('logged', async () => !!await cookie('oauth_token'));
+handle('login', login);
+handle('logout', async () => { if (helper && !helper.isDestroyed()) helper.destroy(); helper = null; await sc.clearStorageData(); return true; });
+handle('check', async () => {
+  if (helper && !helper.isDestroyed()) { helper.show(); helper.reload(); } else siteWindow({ parent: win, title: 'SoundCloud' }).loadURL(SITE + '/discover').catch(() => {});
+  return true;
+});
+handle('spotify', id => { if (!/^[A-Za-z0-9]{22}$/.test(id)) throw Error('Неверная ссылка'); return readPlaylist(id, net.fetch); });
+handle('lyrics', async (kind, q) => { // открытая база текстов LRCLIB
+  const url = kind === 'id' ? 'https://lrclib.net/api/get/' + Number(q) : 'https://lrclib.net/api/search?' + new URLSearchParams({ q: String(q).slice(0, 200) });
+  const r = await net.fetch(url, { headers: { 'User-Agent': 'Nimbus/' + update.version + ' (https://github.com/cpok66)' }, signal: AbortSignal.timeout(12000) }).catch(() => { throw Error('База текстов не отвечает. Попробуй ещё раз.'); });
+  if (r.status === 404) return kind === 'id' ? null : [];
+  if (!r.ok) throw Error('База текстов ответила ошибкой ' + r.status + '. Попробуй позже.');
+  return r.json();
+});
+handle('updateCheck', update.check);
+handle('updateInstall', update.install);
+handle('ready', () => { update.started(); return update.version; });
+handle('open', url => { if (okHost(url, isSC)) shell.openExternal(url); return true; });
+
+app.whenReady().then(() => {
+  sc = session.fromPartition('persist:soundcloud');
+  Menu.setApplicationMenu(null);
+  protocol.handle('app', req => {
+    const name = path.basename(decodeURIComponent(new URL(req.url).pathname)) || 'index.html';
+    return net.fetch(pathToFileURL(path.join(__dirname, name)).href);
+  });
+  // звук лежит на серверах SoundCloud, разрешаем окну плеера его читать
+  session.defaultSession.webRequest.onHeadersReceived({ urls: ['https://*.sndcdn.com/*', 'https://*.soundcloud.cloud/*'] }, (d, cb) => {
+    const h = Object.fromEntries(Object.entries(d.responseHeaders).filter(([k]) => !/^access-control-allow-(origin|credentials)$/i.test(k)));
+    h['Access-Control-Allow-Origin'] = [ORIGIN];
+    cb({ responseHeaders: h });
+  });
+  for (const s of [sc, session.defaultSession]) s.setPermissionRequestHandler((_, p, cb) => cb(false));
+  win = new BrowserWindow({ width: 1440, height: 880, minWidth: 900, minHeight: 560, backgroundColor: '#000000', show: false, title: 'Nimbus',
+    icon: path.join(__dirname, 'icon.png'),
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#000000', symbolColor: '#ababab', height: 48 },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+  win.once('ready-to-show', () => win.show());
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.on('closed', () => { win = null; app.quit(); if (helper && !helper.isDestroyed()) helper.destroy(); });
+  win.loadURL(ORIGIN + '/index.html');
+});
