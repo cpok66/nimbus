@@ -108,6 +108,11 @@ handle('ready', () => { update.started(); return update.version; });
 handle('discord', id => discord.setup(id));
 handle('discordStatus', () => discord.status());
 handle('presence', p => { discord.show(p); return true; });
+// Статистика лежит только на этом компьютере: каждая строчка файла это кусочек прослушивания
+const fs = require('fs'), statsFile = () => path.join(app.getPath('userData'), 'stats.jsonl');
+handle('statsLoad', () => { try { return fs.readFileSync(statsFile(), 'utf8'); } catch { return ''; } });
+handle('statsAdd', lines => { const s = lines.map(x => JSON.stringify(x)).join('\n') + '\n'; if (s.length > 1e6) throw Error('Слишком много данных'); fs.appendFileSync(statsFile(), s); return true; });
+handle('statsClear', () => { try { fs.renameSync(statsFile(), statsFile() + '.old'); } catch {} return true; });
 handle('open', url => { if (okHost(url, isSC)) shell.openExternal(url); return true; });
 
 app.whenReady().then(() => {

@@ -80,7 +80,7 @@ const Player = (() => {
   ms.setActionHandler('nexttrack', () => next()); ms.setActionHandler('previoustrack', prev);
 
   return {
-    audio, S, cur, locked, playList, next: () => next(false), prev, toggle,
+    audio, S, cur, locked, playList, resolve: t => source(t, best), next: () => next(false), prev, toggle,
     on: f => subs.push(f), hooks: h => { ({ onLocked, onError, source, related } = h); },
     jump(i) { S.pos = i; skipped = retried = 0; load(false); },
     addNext(t) { if (!cur()) return playList([t]); S.queue.splice(S.pos + 1, 0, t); emit(); },

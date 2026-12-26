@@ -1,7 +1,7 @@
 {
-  "version": "1.5.0",
-  "file": "nimbus-1.5.0.asar",
-  "sha256": "b6f7ee713d115caeac598b9e719ff800aa4054c56a35dfe93e463a06f35221cc",
+  "version": "1.6.0",
+  "file": "nimbus-1.6.0.asar",
+  "sha256": "1db207db12e58358e593e372bc91ef55c74de2d9c3c1f04f5dd82bf670b47113",
   "shell": "1.4.0",
-  "notes": "Статус в Discord и текст песни сразу в панели"
+  "notes": "Статистика прослушиваний и итоги 1 января"
 }
