@@ -32,16 +32,24 @@ function toast(text, ...acts) {
 }
 async function call(name, ...a) { const r = await host[name](...a); if (r.error) throw Error(r.error); return r.ok; }
 class ApiError extends Error { constructor(m, status) { super(m); this.status = status; } }
+const seen = new WeakMap(), stamp = d => { const n = Date.now(); for (const x of Array.isArray(d) ? d : d?.collection || d?.tracks || [d]) { const t = x?.track || x; if (t?.media) seen.set(t, n); } return d; };
 async function api(method, url, q, body) {
   if (q) url += '?' + new URLSearchParams(q);
   for (let i = 0; ; i++) {
     const r = await call('api', method, url, body);
+    if (method !== 'GET') kept.clear();
     if (r.status >= 200 && r.status < 300) return r.data ?? {};
     if (method === 'GET' && (r.status === 429 || r.status >= 500) && i < 3) { await wait(1500 * 2 ** i); continue; }
     throw new ApiError({ 401: 'Войди в SoundCloud и попробуй ещё раз.', 403: 'SoundCloud хочет проверить, что ты не бот.', 404: 'Это удалили или закрыли.', 429: 'SoundCloud просит подождать пару минут.' }[r.status] || 'SoundCloud ответил ошибкой ' + r.status + '.', r.status);
   }
 }
-const get = (url, q) => api('GET', url, q);
+// Страницы помним 3 минуты: «Назад» открывается сразу
+const kept = new Map();
+function get(url, q) {
+  if (!/^\/(users|playlists|system-playlists|search|mixed-selections|resolve)/.test(url)) return api('GET', url, q).then(stamp);
+  const k = url + '?' + new URLSearchParams(q || {}), h = kept.get(k); if (h && Date.now() - h.at < 180e3) return h.job;
+  const job = api('GET', url, q).then(stamp); kept.set(k, { at: Date.now(), job }); job.catch(() => kept.delete(k)); if (kept.size > 80) kept.delete(kept.keys().next().value); return job;
+}
 function fail(e) {
   if (e.status === 403) toast(e.message, ['Пройти проверку', () => call('check')]);
   else if (e.status === 401) toast(e.message, ['Войти', () => go('login')]);
@@ -84,18 +92,31 @@ async function hydrate(list) { // в больших плейлистах SoundCl
   return list.map(t => t.title ? t : got.get(t.id)).filter(Boolean);
 }
 
+// Если трек закрыт для других приложений, ищем на SoundCloud другую открытую загрузку той же песни
+const alts = store.get('alts', {});
+async function altFor(t) {
+  if (alts[t.id]) { try { const a = await get('/tracks/' + alts[t.id]); if (!Player.locked(a)) return a; } catch (e) { if (e.status !== 404) throw e; } }
+  else if (alts[t.id] === 0 && altFor.tried?.has(t.id)) return null;
+  const sp = { title: t.title, artists: [t.publisher_metadata?.artist, t.user?.username].filter(Boolean), ms: t.full_duration || t.duration }; let pool = [], a = null;
+  for (const q of Match.queries(sp)) { pool.push(...((await get('/search/tracks', { q, limit: 25 })).collection || []).filter(x => x.id !== t.id && x.media && !Player.locked(x) && x.policy !== 'SNIP')); a = Match.rank(sp, pool)[0]; if (a?.s >= Match.SURE) break; a = null; }
+  (altFor.tried ||= new Set()).add(t.id); alts[t.id] = a ? a.t.id : 0; store.set('alts', alts); return a?.t || null;
+}
+
 // ---------- плеер ----------
 Player.hooks({
   async source(t, best) {
-    const track = await get('/tracks/' + t.id), tr = best(track);
-    if (!tr || Player.locked(track)) return { track };
-    const r = await get(tr.url, { track_authorization: track.track_authorization });
+    // данные из списка свежие: лишний запрос не нужен
+    let track = t.media && t.track_authorization && Date.now() - (seen.get(t) || 0) < 20 * 60e3 ? t : await get('/tracks/' + t.id), from = track, r;
+    if (Player.locked(track)) { from = await altFor(track); t.alt = from?.user?.username || ''; if (!from) return { track }; } else t.alt = '';
+    const tr = best(from); if (!tr) return { track };
+    const link = x => get(tr.url, { track_authorization: x.track_authorization });
+    try { r = await link(from); } catch (e) { if (from !== t) throw e; track = from = await get('/tracks/' + t.id); r = await get(best(from).url, { track_authorization: from.track_authorization }); }
     if (!r.url) throw Error('SoundCloud не отдал звук.');
     return { track, tr, url: r.url };
   },
   related: async t => ((await get('/tracks/' + t.id + '/related', { limit: 20 })).collection || []).filter(x => !Player.locked(x)),
   onLocked: (t, auto) => auto ? toast('Пропустил «' + t.title + '»: играет только на сайте') :
-    toast('Правообладатель разрешил этот трек только на сайте SoundCloud', ['Другая версия', () => go('search', (t.user?.username || '') + ' ' + t.title)], ['Открыть сайт', () => call('open', t.permalink_url)]),
+    toast('Трек закрыт для приложений, и точной замены на SoundCloud нет', ['Поискать самому', () => go('search', (t.user?.username || '') + ' ' + t.title)], ['Открыть сайт', () => call('open', t.permalink_url)]),
   onError: m => toast(m, ['Ещё раз', () => Player.toggle()])
 });
 
@@ -199,10 +220,10 @@ function buildBar() {
   const lbox = el('div', { className: 'lyr' }), lcard = el('section', { className: 'lcard' }, el('header', {}, el('h3', { textContent: 'Текст' }), ib('full', 'Текст на весь экран', () => fullscreen('text'), 'rnd')), lbox); let lfor;
   function paintNow() {
     const n = $('#now'), S = Player.S, t = Player.cur(); n.hidden = !t || !store.get('panel', innerWidth > 1100); ql.className = n.hidden ? '' : 'on';
-    const k = [t?.id, S.pos, S.queue.length, S.shuffle, liked.has(t?.id), n.hidden].join(); if (n.hidden) { panelLyrics.close(); lfor = null; key = ''; return; } if (k === key) return; key = k;
+    const k = [t?.id, S.pos, S.queue.length, S.shuffle, liked.has(t?.id), n.hidden, t?.alt].join(); if (n.hidden) { panelLyrics.close(); lfor = null; key = ''; return; } if (k === key) return; key = k;
     const rest = S.queue.slice(S.pos + 1, S.pos + 40);
     n.replaceChildren(el('button', { className: 'cover', ariaLabel: 'Обложка на весь экран', onclick: () => fullscreen() }, art(t, 't500x500')),
-      el('div', { className: 'who' }, el('div', { className: 't' }, el('b', { textContent: t.title }), artist(t)), likeBtn(t)), lcard, rest.length ? el('h3', { textContent: 'Дальше' }) : '',
+      el('div', { className: 'who' }, el('div', { className: 't' }, el('b', { textContent: t.title }), artist(t), t.alt && el('small', { textContent: 'Загрузка: ' + t.alt, title: 'Оригинал закрыт для приложений, поэтому играет другая загрузка этой песни' })), likeBtn(t)), lcard, rest.length ? el('h3', { textContent: 'Дальше' }) : '',
       ...rest.map((q, i) => el('div', { className: 'mini' }, art(q, 't120x120'), el('button', { className: 't', onclick: () => Player.jump(S.pos + 1 + i) }, el('b', { textContent: q.title }), el('small', { textContent: q.user?.username || '' })), el('button', { className: 'x dim', textContent: '✕', ariaLabel: 'Убрать из очереди', onclick: () => Player.remove(S.pos + 1 + i) }))));
     if (lfor !== t.id) { lfor = t.id; n.scrollTop = 0; panelLyrics.open(t, lbox); } else panelLyrics.recenter();
   }
@@ -220,6 +241,7 @@ function buildBar() {
     fs.className = mode === 'cover' ? 'on' : ''; tx.className = mode === 'text' ? 'on' : '';
   }
   buildBar.close = () => { if (!$('#full').hidden) fullscreen(''); };
+  let saver;
   Player.on(() => {
     const t = Player.cur(), S = Player.S;
     if (t && t.id !== last) {
@@ -233,8 +255,7 @@ function buildBar() {
     rp.title = { off: 'Повтор', all: 'Повторять всё', one: 'Повторять трек' }[S.repeat];
     document.querySelectorAll('.tr').forEach(r => r.classList.toggle('on', +r.dataset.id === t?.id));
     tick(); paintNow();
-    const from = Math.max(0, S.pos - 20), part = S.queue.slice(from, from + 200).map(slim);
-    store.set('queue', { q: part, pos: S.pos - from });
+    clearTimeout(saver); saver = setTimeout(() => { const from = Math.max(0, S.pos - 20); store.set('queue', { q: S.queue.slice(from, from + 200).map(slim), pos: S.pos - from }); }, 1000);
   });
 }
 
@@ -253,12 +274,13 @@ function likeBtn(t) {
   }, 'like i' + (on ? ' on' : ''));
   b.dataset.id = t.id; return b;
 }
+let hoverT; // навёл на трек: ссылку на звук берём заранее
 function trackRow(t, i, list) {
   const play = () => Player.cur()?.id === t.id && Player.audio.src ? Player.toggle() : Player.playList(list, list.indexOf(t));
-  const r = el('div', { className: 'tr' + (Player.cur()?.id === t.id ? ' on' : ''), ondblclick: e => { if (!e.target.closest('button')) play(); }, oncontextmenu: e => { e.preventDefault(); trackMenu(t, e.clientX, e.clientY); } },
+  const r = el('div', { className: 'tr' + (Player.cur()?.id === t.id ? ' on' : ''), ondblclick: e => { if (!e.target.closest('button')) play(); }, oncontextmenu: e => { e.preventDefault(); trackMenu(t, e.clientX, e.clientY); }, onpointerenter: () => { clearTimeout(hoverT); if (!Player.locked(t)) hoverT = setTimeout(() => Player.warm(t), 180); }, onpointerleave: () => clearTimeout(hoverT) },
     el('button', { className: 'n', ariaLabel: 'Играть ' + t.title, onclick: play }, el('span', { textContent: i + 1 }), icon('play')), art(t, 't120x120'),
     el('div', { className: 't' }, el('b', { textContent: t.title, title: t.title }), artist(t)),
-    Player.locked(t) ? el('span', { className: 'tag', textContent: 'на сайте', title: 'Играет только на сайте SoundCloud' }) : t.policy === 'SNIP' ? el('span', { className: 'tag', textContent: 'отрывок', title: 'Целиком только с подпиской SoundCloud' }) : el('span'),
+    Player.locked(t) && alts[t.id] === 0 ? el('span', { className: 'tag', textContent: 'на сайте', title: 'Играет только на сайте SoundCloud' }) : t.policy === 'SNIP' ? el('span', { className: 'tag', textContent: 'отрывок', title: 'Целиком только с подпиской SoundCloud' }) : el('span'),
     el('span', { className: 'plays', textContent: t.playback_count ? compact(t.playback_count) : '', title: 'Прослушивания' }), likeBtn(t), el('span', { className: 'time', textContent: time(t.policy === 'SNIP' ? t.duration : t.full_duration || t.duration) }), ib('more', 'Ещё', e => { const b = e.currentTarget.getBoundingClientRect(); trackMenu(t, b.right, b.bottom); }, 'i'));
   r.dataset.id = t.id; return r;
 }
@@ -315,7 +337,11 @@ const empty = (text, btn, f) => el('div', { className: 'empty' }, text, btn && e
 // ---------- страницы ----------
 const pages = {
   async home() {
-    const d = await get('/mixed-selections', { limit: 12 }), H = new Date().getHours();
+    // подборки показываем с прошлого раза сразу, а свежие подтягиваем следом
+    const mini = x => ({ id: x.id, urn: x.urn, kind: x.kind, title: x.title, username: x.username, artwork_url: x.artwork_url || x.calculated_artwork_url || x.tracks?.find(t => t.artwork_url)?.artwork_url, avatar_url: x.avatar_url, user: x.user && { username: x.user.username, avatar_url: x.user.avatar_url } });
+    const load = () => get('/mixed-selections', { limit: 12 }).then(d => { const s = { at: Date.now(), collection: (d.collection || []).map(s => ({ title: s.title, items: { collection: (s.items?.collection || []).map(mini) } })) }; store.set('home', s); return s; });
+    let d = store.get('home'); if (!d?.collection?.length) d = await load(); else if (Date.now() - d.at > 3 * 36e5) { const my = view; load().then(() => { if (my === view && current === 'home' && $('#main').scrollTop < 40) go('home', undefined, 1); }).catch(() => {}); }
+    const H = new Date().getHours();
     const out = [el('h1', { textContent: H < 5 ? 'Доброй ночи' : H < 12 ? 'Доброе утро' : H < 18 ? 'Добрый день' : 'Добрый вечер' })];
     const rows = (d.collection || []).map(s => [s.title, (s.items?.collection || []).filter(x => (x.title && x.kind !== 'track') || x.username)]).filter(r => r[1].length);
     const top = allSets().length ? allSets() : rows.flatMap(r => r[1]).slice(0, 6);
@@ -488,7 +514,7 @@ const importer = (() => {
   function draw(r) {
     const li = el('li', { className: r.state }, el('div', { className: 't' }, el('b', { textContent: r.sp.title }), el('small', { textContent: r.sp.artists.join(', ') })));
     if (r.state === 'none') li.append(el('span', { textContent: 'Не нашёл' }), el('span')); else if (r.found.length) {
-      const s = el('select', { ariaLabel: 'Трек в SoundCloud' }, el('option', { value: '', textContent: r.state === 'maybe' ? 'Не уверен: выбери сам' : 'Не переносить' }), r.found.map(({ t }) => el('option', { value: t.id, textContent: t.user?.username + ' — ' + t.title + ' · ' + time(t.full_duration || t.duration) + (Player.locked(t) ? ' · на сайте' : t.policy === 'SNIP' ? ' · отрывок' : '') })));
+      const s = el('select', { ariaLabel: 'Трек в SoundCloud' }, el('option', { value: '', textContent: r.state === 'maybe' ? 'Не уверен: выбери сам' : 'Не переносить' }), r.found.map(({ t }) => el('option', { value: t.id, textContent: t.user?.username + ' — ' + t.title + ' · ' + time(t.full_duration || t.duration) + (t.policy === 'SNIP' ? ' · отрывок' : '') })));
       s.value = r.pick || ''; s.onchange = () => { r.pick = +s.value || null; count(); };
       li.append(s, ib('play', 'Послушать', () => Player.playList([(r.found.find(f => f.t.id === r.pick) || r.found[0]).t])));
     }

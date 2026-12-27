@@ -1,5 +1,5 @@
 const { app, BrowserWindow, ipcMain, session, shell, protocol, net, Menu } = require('electron');
-const path = require('path'), { pathToFileURL } = require('url');
+const fs = require('fs'), path = require('path'), { pathToFileURL } = require('url');
 const { readPlaylist } = require('./spotify'), update = require('./update'), discord = require('./discord');
 const SITE = 'https://soundcloud.com', API = 'https://api-v2.soundcloud.com', ORIGIN = 'app://nimbus';
 let win, helper, loginWin, sc, clientId;
@@ -13,11 +13,18 @@ const cookie = async name => (await sc.cookies.get({ url: SITE, name }))[0]?.val
 const okHost = (u, test) => { try { const x = new URL(u); return x.protocol === 'https:' && test(x.hostname); } catch { return false; } };
 const isSC = h => h === 'soundcloud.com' || h.endsWith('.soundcloud.com');
 
-async function getClientId(fresh) {
+const idFile = () => path.join(app.getPath('userData'), 'client.txt');
+let idJob = null;
+function getClientId(fresh) { // один запрос на всех, а между запусками номер лежит на диске
+  if (!fresh && !clientId) try { const s = fs.readFileSync(idFile(), 'utf8'); if (/^\w{20,}$/.test(s)) clientId = s; } catch {}
   if (clientId && !fresh) return clientId;
+  return idJob ||= loadClientId().finally(() => { idJob = null; });
+}
+async function loadClientId() {
   const html = await (await sc.fetch(SITE + '/discover')).text();
   const id = html.match(/"hydratable":"apiClient","data":\{"id":"(\w{20,})"/)?.[1];
   if (!id) throw Error('SoundCloud не открылся. Проверь интернет или VPN.');
+  try { fs.writeFileSync(idFile(), id); } catch {}
   return clientId = id;
 }
 
@@ -25,7 +32,8 @@ async function read(url, again) {
   const u = new URL(url);
   u.searchParams.set('client_id', await getClientId(again));
   const token = await cookie('oauth_token');
-  const r = await sc.fetch(u.href, { headers: token ? { Authorization: 'OAuth ' + token } : {} });
+  const ask = () => sc.fetch(u.href, { headers: token ? { Authorization: 'OAuth ' + token } : {}, signal: AbortSignal.timeout(12000) });
+  const r = await ask().catch(() => ask()); // сеть моргнула: ещё одна попытка
   if (r.status === 401 && !again) return read(url, true);
   return { status: r.status, data: await r.json().catch(() => null) };
 }
@@ -77,7 +85,7 @@ function handle(name, fn) {
   ipcMain.handle(name, async (e, ...a) => {
     if (!e.senderFrame?.url.startsWith(ORIGIN + '/')) return { error: 'Нет доступа' };
     try { return { ok: await fn(...a) }; }
-    catch (err) { return { error: /net::|fetch failed|Failed to fetch/.test(err.message) ? 'Нет связи с SoundCloud. Проверь интернет или VPN.' : err.message }; }
+    catch (err) { return { error: /net::|fetch failed|Failed to fetch|aborted|timeout/i.test(err.message) ? 'Нет связи с SoundCloud. Проверь интернет или VPN.' : err.message }; }
   });
 }
 handle('api', (method, url, body) => {
@@ -109,7 +117,7 @@ handle('discord', id => discord.setup(id));
 handle('discordStatus', () => discord.status());
 handle('presence', p => { discord.show(p); return true; });
 // Статистика лежит только на этом компьютере: каждая строчка файла это кусочек прослушивания
-const fs = require('fs'), statsFile = () => path.join(app.getPath('userData'), 'stats.jsonl');
+const statsFile = () => path.join(app.getPath('userData'), 'stats.jsonl');
 handle('statsLoad', () => { try { return fs.readFileSync(statsFile(), 'utf8'); } catch { return ''; } });
 handle('statsAdd', lines => { const s = lines.map(x => JSON.stringify(x)).join('\n') + '\n'; if (s.length > 1e6) throw Error('Слишком много данных'); fs.appendFileSync(statsFile(), s); return true; });
 handle('statsClear', () => { try { fs.renameSync(statsFile(), statsFile() + '.old'); } catch {} return true; });
