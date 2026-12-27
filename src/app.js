@@ -6,7 +6,7 @@ const ICON = {
   next: '<path class="f" d="M5 5l10 7-10 7z"/><path d="M18 5v14"/>', prev: '<path class="f" d="M19 5L9 12l10 7z"/><path d="M6 5v14"/>', shuffle: '<path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/>',
   repeat: '<path d="M4 12V9a2 2 0 0 1 2-2h13l-3-3M20 12v3a2 2 0 0 1-2 2H5l3 3"/>', one: '<path d="M4 12V9a2 2 0 0 1 2-2h13l-3-3M20 12v3a2 2 0 0 1-2 2H5l3 3M12 10v4"/>',
   vol: '<path class="f" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>', mute: '<path class="f" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
-  list: '<path d="M4 6h16M4 12h16M4 18h10"/>', more: '<circle class="f" cx="5" cy="12" r="1"/><circle class="f" cx="12" cy="12" r="1"/><circle class="f" cx="19" cy="12" r="1"/>', note: '<path d="M9 18V6l10-2v12"/><circle class="f" cx="6.5" cy="18" r="2.5"/><circle class="f" cx="16.5" cy="16" r="2.5"/>', chart: '<path d="M5 20v-7M12 20V4M19 20v-11"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', text: '<path d="M4 6h16M4 11h11M4 16h14M4 21h7"/>', full: '<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>', panel: '<path d="M4 5h16v14H4zM14.5 5v14"/>', back: '<path d="M15 5l-7 7 7 7"/>'
+  tiles: '<rect class="f" x="4" y="4" width="7" height="7" rx="1"/><rect class="f" x="13" y="4" width="7" height="7" rx="1"/><rect class="f" x="4" y="13" width="7" height="7" rx="1"/><rect class="f" x="13" y="13" width="7" height="7" rx="1"/>', list: '<path d="M4 6h16M4 12h16M4 18h10"/>', more: '<circle class="f" cx="5" cy="12" r="1"/><circle class="f" cx="12" cy="12" r="1"/><circle class="f" cx="19" cy="12" r="1"/>', note: '<path d="M9 18V6l10-2v12"/><circle class="f" cx="6.5" cy="18" r="2.5"/><circle class="f" cx="16.5" cy="16" r="2.5"/>', chart: '<path d="M5 20v-7M12 20V4M19 20v-11"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', text: '<path d="M4 6h16M4 11h11M4 16h14M4 21h7"/>', full: '<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>', panel: '<path d="M4 5h16v14H4zM14.5 5v14"/>', back: '<path d="M15 5l-7 7 7 7"/>'
 };
 const icon = n => { const s = document.createElement('span'); s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[n] + '</svg>'; return s.firstChild; };
 const ib = (name, label, onclick, cls = '') => el('button', { className: cls, title: label, ariaLabel: label, onclick }, icon(name));
@@ -112,7 +112,7 @@ Player.hooks({
     if (Player.locked(track)) { from = await altFor(track); t.alt = from?.user?.username || ''; if (!from) return { track }; }
     else if (cutUp) { // отдают только отрывок: берём полную загрузку, если её выложил сам исполнитель
       from = await altFor(track, true).catch(() => null) || track; t.alt = '';
-      if (from !== track) { track = { ...track, snip: true, policy: 'ALLOW' }; document.querySelectorAll('.tr[data-id="' + t.id + '"] .tag').forEach(x => { x.parentNode.querySelector('.time').textContent = time(t.full_duration || t.duration); x.textContent = ''; x.className = ''; }); }
+      if (from !== track) { track = { ...track, snip: true, policy: 'ALLOW' }; document.querySelectorAll('[data-id="' + t.id + '"] .tag').forEach(x => { const m = x.parentNode.querySelector('.time'); if (m) m.textContent = time(t.full_duration || t.duration); x.textContent = ''; x.className = ''; }); }
     } else t.alt = '';
     const tr = best(from); if (!tr) return { track };
     const link = x => get(tr.url, { track_authorization: x.track_authorization });
@@ -259,7 +259,7 @@ function buildBar() {
     play.replaceChildren(icon(S.playing ? 'pause' : 'play')); play.ariaLabel = play.title = S.playing ? 'Пауза' : 'Играть'; play.style.opacity = S.loading ? .6 : 1;
     sh.className = S.shuffle ? 'on' : ''; rp.className = S.repeat !== 'off' ? 'on' : ''; rp.replaceChildren(icon(S.repeat === 'one' ? 'one' : 'repeat'));
     rp.title = { off: 'Повтор', all: 'Повторять всё', one: 'Повторять трек' }[S.repeat];
-    document.querySelectorAll('.tr').forEach(r => r.classList.toggle('on', +r.dataset.id === t?.id));
+    document.querySelectorAll('.tr,.tc').forEach(r => r.classList.toggle('on', +r.dataset.id === t?.id));
     tick(); paintNow();
     clearTimeout(saver); saver = setTimeout(() => { const from = Math.max(0, S.pos - 20); store.set('queue', { q: S.queue.slice(from, from + 200).map(slim), pos: S.pos - from }); }, 1000);
   });
@@ -280,9 +280,10 @@ function likeBtn(t) {
   }, 'like i' + (on ? ' on' : ''));
   b.dataset.id = t.id; return b;
 }
+const playFrom = (t, list) => Player.cur()?.id === t.id && Player.audio.src ? Player.toggle() : Player.playList(list, list.indexOf(t));
 let hoverT; // навёл на трек: ссылку на звук берём заранее
 function trackRow(t, i, list) {
-  const play = () => Player.cur()?.id === t.id && Player.audio.src ? Player.toggle() : Player.playList(list, list.indexOf(t));
+  const play = () => playFrom(t, list);
   const r = el('div', { className: 'tr' + (Player.cur()?.id === t.id ? ' on' : ''), ondblclick: e => { if (!e.target.closest('button')) play(); }, oncontextmenu: e => { e.preventDefault(); trackMenu(t, e.clientX, e.clientY); }, onpointerenter: () => { clearTimeout(hoverT); if (!Player.locked(t) && t.policy !== 'SNIP') hoverT = setTimeout(() => Player.warm(t), 180); }, onpointerleave: () => clearTimeout(hoverT) },
     el('button', { className: 'n', ariaLabel: 'Играть ' + t.title, onclick: play }, el('span', { textContent: i + 1 }), icon('play')), art(t, 't120x120'),
     el('div', { className: 't' }, el('b', { textContent: t.title, title: t.title }), artist(t)),
@@ -290,7 +291,27 @@ function trackRow(t, i, list) {
     el('span', { className: 'plays', textContent: t.playback_count ? compact(t.playback_count) : '', title: 'Прослушивания' }), likeBtn(t), el('span', { className: 'time', textContent: time(t.policy === 'SNIP' && !alts[t.id] ? t.duration : t.full_duration || t.duration) }), ib('more', 'Ещё', e => { const b = e.currentTarget.getBoundingClientRect(); trackMenu(t, b.right, b.bottom); }, 'i'));
   r.dataset.id = t.id; return r;
 }
-const trackList = list => el('div', {}, list.map((t, i) => trackRow(t, i, list)));
+function trackCard(t, list) {
+  const play = () => playFrom(t, list), at = e => { const b = e.currentTarget.getBoundingClientRect(); trackMenu(t, b.right, b.bottom); };
+  const tag = Player.locked(t) && alts[t.id] === 0 ? 'на сайте' : t.policy === 'SNIP' && !alts[t.id] ? 'отрывок' : '', go1 = ib('play', 'Играть ' + t.title, play, 'go');
+  const c = el('div', { className: 'tc' + (Player.cur()?.id === t.id ? ' on' : ''), oncontextmenu: e => { e.preventDefault(); trackMenu(t, e.clientX, e.clientY); }, onpointerenter: () => { clearTimeout(hoverT); if (!Player.locked(t) && t.policy !== 'SNIP') hoverT = setTimeout(() => Player.warm(t), 180); }, onpointerleave: () => clearTimeout(hoverT) },
+    el('div', { className: 'pic' }, el('button', { className: 'open', ariaLabel: 'Играть ' + t.title, tabIndex: -1, onclick: play }, art(t)), tag && el('span', { className: 'tag', textContent: tag }), go1),
+    el('div', { className: 'nm' }, likeBtn(t), el('b', { textContent: t.title, title: t.title }), ib('more', 'Ещё', at, 'i')), artist(t));
+  c.dataset.id = t.id; return c;
+}
+// Песни плиткой или списком. Выбор общий для всего приложения и запоминается
+const viewMode = () => store.get('view', 'grid');
+function trackList(list, { tools, filter, onFilter } = {}) {
+  const box = el('div', { className: 'tview' }), body = el('div'), none = el('div', { className: 'empty', textContent: 'Ничего не нашлось.', hidden: true }); let q = '';
+  const one = (t, i) => viewMode() === 'grid' ? trackCard(t, list) : trackRow(t, i, list), fits = t => !q || (t.title + ' ' + (t.user?.username || '')).toLowerCase().includes(q);
+  const sift = () => { let n = 0; list.forEach((t, i) => { const ok = fits(t); n += ok; if (body.children[i]) body.children[i].hidden = !ok; }); none.hidden = n > 0 || !q; };
+  box.add = t => { const n = one(t, list.length - 1); n.hidden = !fits(t); if (!n.hidden) none.hidden = true; body.append(n); };
+  const bt = !tools ? null : ['grid', 'list'].map(m => { const b = ib(m === 'grid' ? 'tiles' : 'list', m === 'grid' ? 'Плиткой' : 'Списком', () => { store.set('view', m); document.querySelectorAll('.tview').forEach(x => x.redraw()); }, 'vb'); b.dataset.m = m; return b; });
+  box.redraw = () => { const m = viewMode(); body.className = m === 'grid' ? 'tiles' : ''; body.replaceChildren(...list.map(one)); bt?.forEach(b => { b.classList.toggle('on', b.dataset.m === m); b.ariaPressed = String(b.dataset.m === m); }); sift(); };
+  if (tools) box.append(el('div', { className: 'tools' }, bt, filter && el('input', { className: 'field', type: 'search', placeholder: 'Фильтр', ariaLabel: 'Фильтр по названию и исполнителю', oninput: e => { q = e.target.value.trim().toLowerCase(); sift(); if (q) onFilter?.(); } })));
+  if (filter && list[0] && !Player.locked(list[0]) && list[0].policy !== 'SNIP') setTimeout(() => { if (box.isConnected) Player.warm(list[0]); }, 400); // первый трек готовим сразу
+  box.append(body, none); box.redraw(); return box;
+}
 function menu(x, y, items) {
   document.querySelector('.menu')?.remove();
   const m = el('div', { className: 'menu', role: 'menu' }, items.map(([l, f]) => el('button', { role: 'menuitem', textContent: l, onclick: () => { m.remove(); f(); } })));
@@ -360,14 +381,16 @@ const pages = {
     if (!v) return [empty('Напиши сверху трек, исполнителя или плейлист.')];
     const [t, u, p] = await Promise.all([get('/search/tracks', { q: v, limit: 40 }), get('/search/users', { q: v, limit: 10 }).catch(() => ({})), get('/search/playlists_without_albums', { q: v, limit: 12 }).catch(() => ({}))]);
     const T = t.collection || [], U = u.collection || [], P = p.collection || []; if (!T.length && !U.length && !P.length) return [empty('Ничего не нашлось. Попробуй написать по-другому.')];
-    return [...(U.length ? [el('h2', { textContent: 'Исполнители', style: 'margin-top:4px' }), grid(U, true)] : []), ...(T.length ? [el('h2', { textContent: 'Треки' }), trackList(T)] : []), ...(P.length ? [el('h2', { textContent: 'Плейлисты' }), grid(P)] : [])];
+    return [...(U.length ? [el('h2', { textContent: 'Исполнители', style: 'margin-top:4px' }), grid(U, true)] : []), ...(T.length ? [el('h2', { textContent: 'Треки' }), trackList(T, { tools: true })] : []), ...(P.length ? [el('h2', { textContent: 'Плейлисты' }), grid(P)] : [])];
   },
   async likes() {
-    const list = [...own.likes], box = el('div', {}, list.map((t, i) => trackRow(t, i, list))), my = view, sub = el('span', { className: 'dim' }), btn = el('button', { className: 'btn sec', textContent: 'Показать ещё', hidden: true });
-    let next = me && '/users/' + me.id + '/track_likes?limit=100';
+    const list = [...own.likes], my = view, sub = el('span', { className: 'dim' }), btn = el('button', { className: 'btn sec', textContent: 'Показать ещё', hidden: true });
+    let next = me && '/users/' + me.id + '/track_likes?limit=100', busy = null, box = null;
     const label = () => { sub.textContent = tracksN(list.length) + (next ? ', это не все' : ''); btn.hidden = !next; };
-    const more = async () => { btn.disabled = true; try { const d = await get(next); if (my !== view) return; for (const x of d.collection || []) if (x.track && !list.some(t => t.id === x.track.id)) { liked.add(x.track.id); list.push(x.track); box.append(trackRow(x.track, list.length - 1, list)); } next = d.next_href; } catch (e) { fail(e); } btn.disabled = false; label(); };
-    btn.onclick = more; if (next) await more(); label(); tintPage(list[0]);
+    const more = () => busy ||= (async () => { btn.disabled = true; try { const d = await get(next); if (my !== view) return; for (const x of d.collection || []) if (x.track && !list.some(t => t.id === x.track.id)) { liked.add(x.track.id); list.push(x.track); box?.add(x.track); } next = d.next_href; } catch (e) { fail(e); return false; } finally { btn.disabled = false; busy = null; label(); } })();
+    const all = async () => { while (next && my === view) if (await more() === false) break; };
+    btn.onclick = more; if (next) await more(); label(); tintPage(list[0]); box = trackList(list, { tools: true, filter: true, onFilter: all });
+    new IntersectionObserver(e => { if (e[0].isIntersecting && next) more(); }, { root: $('#main'), rootMargin: '700px' }).observe(btn);
     return [...head({ title: 'Лайки', likes: true }, sub, list), box, btn, !list.length && empty(me ? 'Лайков нет, или они скрыты в профиле.' : 'Нажми на сердечко у любого трека, и он появится тут.', !me && 'Подключить мой SoundCloud', () => go('login'))].filter(Boolean);
   },
   async login() {
@@ -387,19 +410,19 @@ const pages = {
     if (o) {
       tintPage(o); const h = head(o, el('span', { className: 'dim', textContent: tracksN(o.tracks.length) + ', хранится в Nimbus' }), o.tracks);
       h[1].append(el('button', { className: 'lnk', textContent: 'Удалить плейлист', onclick: () => toast('Удалить «' + o.title + '»?', ['Удалить', () => { own.sets = own.sets.filter(p => p !== o); keep(); go('home'); }]) }));
-      return [...h, o.tracks.length ? trackList(o.tracks) : empty('Тут пока нет треков.')];
+      return [...h, o.tracks.length ? trackList(o.tracks, { tools: true, filter: true }) : empty('Тут пока нет треков.')];
     }
     const sys = String(id).includes('system-playlists'), p = await get((sys ? '/system-playlists/' : '/playlists/') + id, { representation: 'full' });
     const list = await hydrate(p.tracks || []);
-    tintPage(p); return [...head(p, el('span', { className: 'dim', textContent: [p.user?.username, tracksN(list.length), time(list.reduce((s, t) => s + (t.full_duration || t.duration || 0), 0))].filter(Boolean).join(', ') }), list), list.length ? trackList(list) : empty('Тут пока нет треков.')];
+    tintPage(p); return [...head(p, el('span', { className: 'dim', textContent: [p.user?.username, tracksN(list.length), time(list.reduce((s, t) => s + (t.full_duration || t.duration || 0), 0))].filter(Boolean).join(', ') }), list), list.length ? trackList(list, { tools: true, filter: true }) : empty('Тут пока нет треков.')];
   },
   async user(id) {
     const c = q => get('/users/' + id + q).then(d => d.collection || []).catch(() => []);
     const [u, top, fresh, al, pl] = await Promise.all([get('/users/' + id), c('/toptracks?limit=10'), c('/tracks?limit=30'), c('/albums?limit=20'), c('/playlists_without_albums?limit=20')]);
     const pop = top.slice(0, 10);
     tintPage(u); return [...head(u, el('span', { className: 'dim', textContent: (u.followers_count || 0).toLocaleString('ru') + ' подписчиков' }), pop.length ? pop : fresh, true),
-      pop.length > 0 && el('h2', { textContent: 'Популярное' }), pop.length > 0 && trackList(pop), al.length > 0 && el('h2', { textContent: 'Альбомы' }), al.length > 0 && grid(al, true),
-      fresh.length > 0 && el('h2', { textContent: 'Новое' }), fresh.length > 0 && trackList(fresh), pl.length > 0 && el('h2', { textContent: 'Плейлисты' }), pl.length > 0 && grid(pl, true)].filter(Boolean);
+      pop.length > 0 && el('h2', { textContent: 'Популярное' }), pop.length > 0 && trackList(pop, { tools: true }), al.length > 0 && el('h2', { textContent: 'Альбомы' }), al.length > 0 && grid(al, true),
+      fresh.length > 0 && el('h2', { textContent: 'Новое' }), fresh.length > 0 && trackList(fresh, { tools: !pop.length }), pl.length > 0 && el('h2', { textContent: 'Плейлисты' }), pl.length > 0 && grid(pl, true)].filter(Boolean);
   },
   async settings() {
     const c = Presence.cfg, on = el('input', { type: 'checkbox', checked: c.on }), id = el('input', { className: 'field', placeholder: 'Application ID, 17–20 цифр', value: c.id, ariaLabel: 'Application ID', inputMode: 'numeric' }), st = el('div', { className: 'dim', role: 'status' }), my = view;
