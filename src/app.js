@@ -94,11 +94,12 @@ async function hydrate(list) { // в больших плейлистах SoundCl
 
 // Если трек закрыт для других приложений, ищем на SoundCloud другую открытую загрузку той же песни
 const alts = store.get('alts', {});
-async function altFor(t) {
-  if (alts[t.id]) { try { const a = await get('/tracks/' + alts[t.id]); if (!Player.locked(a)) return a; } catch (e) { if (e.status !== 404) throw e; } }
+async function altFor(t, sameOnly) {
+  const ok = x => x.id !== t.id && x.media && !Player.locked(x) && x.policy !== 'SNIP' && (!sameOnly || x.user?.id === t.user?.id);
+  if (alts[t.id]) { try { const a = await get('/tracks/' + alts[t.id]); if (ok(a)) return a; } catch (e) { if (e.status !== 404) throw e; } }
   else if (alts[t.id] === 0 && altFor.tried?.has(t.id)) return null;
   const sp = { title: t.title, artists: [t.publisher_metadata?.artist, t.user?.username].filter(Boolean), ms: t.full_duration || t.duration }; let pool = [], a = null;
-  for (const q of Match.queries(sp)) { pool.push(...((await get('/search/tracks', { q, limit: 25 })).collection || []).filter(x => x.id !== t.id && x.media && !Player.locked(x) && x.policy !== 'SNIP')); a = Match.rank(sp, pool)[0]; if (a?.s >= Match.SURE) break; a = null; }
+  for (const q of Match.queries(sp)) { pool.push(...((await get('/search/tracks', { q, limit: 25 })).collection || []).filter(ok)); const top = Match.rank(sp, pool); a = top.find(x => x.s >= Match.SURE && x.t.user?.id === t.user?.id) || top[0]; if (a?.s >= Match.SURE) break; a = null; }
   (altFor.tried ||= new Set()).add(t.id); alts[t.id] = a ? a.t.id : 0; store.set('alts', alts); return a?.t || null;
 }
 
@@ -107,7 +108,12 @@ Player.hooks({
   async source(t, best) {
     // данные из списка свежие: лишний запрос не нужен
     let track = t.media && t.track_authorization && Date.now() - (seen.get(t) || 0) < 20 * 60e3 ? t : await get('/tracks/' + t.id), from = track, r;
-    if (Player.locked(track)) { from = await altFor(track); t.alt = from?.user?.username || ''; if (!from) return { track }; } else t.alt = '';
+    const cutUp = track.snip || track.policy === 'SNIP';
+    if (Player.locked(track)) { from = await altFor(track); t.alt = from?.user?.username || ''; if (!from) return { track }; }
+    else if (cutUp) { // отдают только отрывок: берём полную загрузку, если её выложил сам исполнитель
+      from = await altFor(track, true).catch(() => null) || track; t.alt = '';
+      if (from !== track) { track = { ...track, snip: true, policy: 'ALLOW' }; document.querySelectorAll('.tr[data-id="' + t.id + '"] .tag').forEach(x => { x.parentNode.querySelector('.time').textContent = time(t.full_duration || t.duration); x.textContent = ''; x.className = ''; }); }
+    } else t.alt = '';
     const tr = best(from); if (!tr) return { track };
     const link = x => get(tr.url, { track_authorization: x.track_authorization });
     try { r = await link(from); } catch (e) { if (from !== t) throw e; track = from = await get('/tracks/' + t.id); r = await get(best(from).url, { track_authorization: from.track_authorization }); }
@@ -277,11 +283,11 @@ function likeBtn(t) {
 let hoverT; // навёл на трек: ссылку на звук берём заранее
 function trackRow(t, i, list) {
   const play = () => Player.cur()?.id === t.id && Player.audio.src ? Player.toggle() : Player.playList(list, list.indexOf(t));
-  const r = el('div', { className: 'tr' + (Player.cur()?.id === t.id ? ' on' : ''), ondblclick: e => { if (!e.target.closest('button')) play(); }, oncontextmenu: e => { e.preventDefault(); trackMenu(t, e.clientX, e.clientY); }, onpointerenter: () => { clearTimeout(hoverT); if (!Player.locked(t)) hoverT = setTimeout(() => Player.warm(t), 180); }, onpointerleave: () => clearTimeout(hoverT) },
+  const r = el('div', { className: 'tr' + (Player.cur()?.id === t.id ? ' on' : ''), ondblclick: e => { if (!e.target.closest('button')) play(); }, oncontextmenu: e => { e.preventDefault(); trackMenu(t, e.clientX, e.clientY); }, onpointerenter: () => { clearTimeout(hoverT); if (!Player.locked(t) && t.policy !== 'SNIP') hoverT = setTimeout(() => Player.warm(t), 180); }, onpointerleave: () => clearTimeout(hoverT) },
     el('button', { className: 'n', ariaLabel: 'Играть ' + t.title, onclick: play }, el('span', { textContent: i + 1 }), icon('play')), art(t, 't120x120'),
     el('div', { className: 't' }, el('b', { textContent: t.title, title: t.title }), artist(t)),
-    Player.locked(t) && alts[t.id] === 0 ? el('span', { className: 'tag', textContent: 'на сайте', title: 'Играет только на сайте SoundCloud' }) : t.policy === 'SNIP' ? el('span', { className: 'tag', textContent: 'отрывок', title: 'Целиком только с подпиской SoundCloud' }) : el('span'),
-    el('span', { className: 'plays', textContent: t.playback_count ? compact(t.playback_count) : '', title: 'Прослушивания' }), likeBtn(t), el('span', { className: 'time', textContent: time(t.policy === 'SNIP' ? t.duration : t.full_duration || t.duration) }), ib('more', 'Ещё', e => { const b = e.currentTarget.getBoundingClientRect(); trackMenu(t, b.right, b.bottom); }, 'i'));
+    Player.locked(t) && alts[t.id] === 0 ? el('span', { className: 'tag', textContent: 'на сайте', title: 'Играет только на сайте SoundCloud' }) : t.policy === 'SNIP' && !alts[t.id] ? el('span', { className: 'tag', textContent: 'отрывок', title: 'Целиком только с подпиской SoundCloud' }) : el('span'),
+    el('span', { className: 'plays', textContent: t.playback_count ? compact(t.playback_count) : '', title: 'Прослушивания' }), likeBtn(t), el('span', { className: 'time', textContent: time(t.policy === 'SNIP' && !alts[t.id] ? t.duration : t.full_duration || t.duration) }), ib('more', 'Ещё', e => { const b = e.currentTarget.getBoundingClientRect(); trackMenu(t, b.right, b.bottom); }, 'i'));
   r.dataset.id = t.id; return r;
 }
 const trackList = list => el('div', {}, list.map((t, i) => trackRow(t, i, list)));
