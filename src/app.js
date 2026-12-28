@@ -93,25 +93,29 @@ async function hydrate(list) { // в больших плейлистах SoundCl
 }
 
 // Если трек закрыт для других приложений, ищем на SoundCloud другую открытую загрузку той же песни
-const alts = store.get('alts', {});
+const alts = store.get('alts2', {});
+// У исполнителя часто два аккаунта с одним именем: свой, где всё открыто, и от лейбла, где закрыто
+const flat = x => (x || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), kin = (a, b) => a.user?.id === b.user?.id ? 2 : flat(a.user?.username) && flat(a.user?.username) === flat(b.user?.username) ? 1 : 0;
 async function altFor(t, sameOnly) {
-  const ok = x => x.id !== t.id && x.media && !Player.locked(x) && x.policy !== 'SNIP' && (!sameOnly || x.user?.id === t.user?.id);
+  const ok = x => x.id !== t.id && x.media && !Player.locked(x) && x.policy !== 'SNIP' && (!sameOnly || kin(x, t));
   if (alts[t.id]) { try { const a = await get('/tracks/' + alts[t.id]); if (ok(a)) return a; } catch (e) { if (e.status !== 404) throw e; } }
   else if (alts[t.id] === 0 && altFor.tried?.has(t.id)) return null;
   const sp = { title: t.title, artists: [t.publisher_metadata?.artist, t.user?.username].filter(Boolean), ms: t.full_duration || t.duration }; let pool = [], a = null;
-  for (const q of Match.queries(sp)) { pool.push(...((await get('/search/tracks', { q, limit: 25 })).collection || []).filter(ok)); const top = Match.rank(sp, pool); a = top.find(x => x.s >= Match.SURE && x.t.user?.id === t.user?.id) || top[0]; if (a?.s >= Match.SURE) break; a = null; }
-  (altFor.tried ||= new Set()).add(t.id); alts[t.id] = a ? a.t.id : 0; store.set('alts', alts); return a?.t || null;
+  for (const q of Match.queries(sp)) { pool.push(...((await get('/search/tracks', { q, limit: 25 })).collection || []).filter(ok)); a = Match.rank(sp, pool, 40).filter(x => x.s >= Match.SURE).sort((x, y) => kin(y.t, t) - kin(x.t, t) || y.s - x.s)[0] || null; if (a) break; }
+  (altFor.tried ||= new Set()).add(t.id); alts[t.id] = a ? a.t.id : 0; store.set('alts2', alts); return a?.t || null;
 }
 
 // ---------- плеер ----------
+const source30 = {}; // про отрывок говорим один раз за запуск
 Player.hooks({
   async source(t, best) {
     // данные из списка свежие: лишний запрос не нужен
     let track = t.media && t.track_authorization && Date.now() - (seen.get(t) || 0) < 20 * 60e3 ? t : await get('/tracks/' + t.id), from = track, r;
     const cutUp = track.snip || track.policy === 'SNIP';
-    if (Player.locked(track)) { from = await altFor(track); t.alt = from?.user?.username || ''; if (!from) return { track }; }
+    if (Player.locked(track)) { from = await altFor(track); t.alt = from && !kin(from, track) ? from.user?.username || '' : ''; if (!from) return { track }; }
     else if (cutUp) { // отдают только отрывок: берём полную загрузку, если её выложил сам исполнитель
       from = await altFor(track, true).catch(() => null) || track; t.alt = '';
+      if (from === track && !source30.told && t === Player.cur()) { source30.told = true; toast('SoundCloud отдаёт этот трек только отрывком. Полной открытой версии у исполнителя нет.'); }
       if (from !== track) { track = { ...track, snip: true, policy: 'ALLOW' }; document.querySelectorAll('[data-id="' + t.id + '"] .tag').forEach(x => { const m = x.parentNode.querySelector('.time'); if (m) m.textContent = time(t.full_duration || t.duration); x.textContent = ''; x.className = ''; }); }
     } else t.alt = '';
     const tr = best(from); if (!tr) return { track };

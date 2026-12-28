@@ -57,11 +57,11 @@ const Match = (() => {
     const t = core(sp.title), a = sp.artists;
     return [...new Set([[a[0], t].filter(Boolean).join(' '), [t, ...a.slice(0, 2)].join(' '), t])];
   }
-  function rank(sp, list) {
+  function rank(sp, list, max = 6) {
     const seen = new Set();
     return list.filter(t => t?.id && !seen.has(t.id) && seen.add(t.id))
       .map(t => ({ t, s: score(sp, t) })).filter(x => x.s >= 0.4)
-      .sort((x, y) => y.s - x.s || (y.t.playback_count || 0) - (x.t.playback_count || 0)).slice(0, 6);
+      .sort((x, y) => y.s - x.s || (y.t.playback_count || 0) - (x.t.playback_count || 0)).slice(0, max);
   }
   return { score, rank, queries, SURE: 0.72, MAYBE: 0.5 };
 })();
