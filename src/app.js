@@ -115,7 +115,7 @@ Player.hooks({
     if (Player.locked(track)) { from = await altFor(track); t.alt = from && !kin(from, track) ? from.user?.username || '' : ''; if (!from) return { track }; }
     else if (cutUp) { // отдают только отрывок: берём полную загрузку, если её выложил сам исполнитель
       from = await altFor(track, true).catch(() => null) || track; t.alt = '';
-      if (from === track && !source30.told && t === Player.cur()) { source30.told = true; toast('SoundCloud отдаёт этот трек только отрывком. Полной открытой версии у исполнителя нет.'); }
+      if (from === track && !source30.told && t === Player.cur()) { source30.told = true; call('geo').then(g => 'Страна для SoundCloud: ' + country(g.code) + '. ', () => '').then(x => toast('SoundCloud отдаёт этот трек только отрывком. ' + x + 'В другой стране он может играть целиком.', ['Настроить сеть', () => go('settings')])); }
       if (from !== track) { track = { ...track, snip: true, policy: 'ALLOW' }; document.querySelectorAll('[data-id="' + t.id + '"] .tag').forEach(x => { const m = x.parentNode.querySelector('.time'); if (m) m.textContent = time(t.full_duration || t.duration); x.textContent = ''; x.className = ''; }); }
     } else t.alt = '';
     const tr = best(from); if (!tr) return { track };
@@ -295,6 +295,13 @@ function trackRow(t, i, list) {
     el('span', { className: 'plays', textContent: t.playback_count ? compact(t.playback_count) : '', title: 'Прослушивания' }), likeBtn(t), el('span', { className: 'time', textContent: time(t.policy === 'SNIP' && !alts[t.id] ? t.duration : t.full_duration || t.duration) }), ib('more', 'Ещё', e => { const b = e.currentTarget.getBoundingClientRect(); trackMenu(t, b.right, b.bottom); }, 'i'));
   r.dataset.id = t.id; return r;
 }
+// В своих плейлистах данные старые: обновляем, иначе висят прошлые пометки «отрывок»
+async function renew(list) {
+  const old = list.filter(t => !t.media || Date.now() - (seen.get(t) || 0) > 20 * 60e3), parts = []; for (let i = 0; i < old.length; i += 50) parts.push(old.slice(i, i + 50));
+  for (const p of parts) { const by = new Map((await get('/tracks', { ids: p.map(t => t.id).join(',') })).map(t => [t.id, t])); for (const t of p) { const n = by.get(t.id); if (n) { delete t.snip; Object.assign(t, n); seen.set(t, Date.now()); } } }
+  return old.length;
+}
+const country = c => { try { return new Intl.DisplayNames(['ru'], { type: 'region' }).of(c); } catch { return c; } };
 function trackCard(t, list) {
   const play = () => playFrom(t, list), at = e => { const b = e.currentTarget.getBoundingClientRect(); trackMenu(t, b.right, b.bottom); };
   const tag = Player.locked(t) && alts[t.id] === 0 ? 'на сайте' : t.policy === 'SNIP' && !alts[t.id] ? 'отрывок' : '', go1 = ib('play', 'Играть ' + t.title, play, 'go');
@@ -394,6 +401,7 @@ const pages = {
     const more = () => busy ||= (async () => { btn.disabled = true; try { const d = await get(next); if (my !== view) return; for (const x of d.collection || []) if (x.track && !list.some(t => t.id === x.track.id)) { liked.add(x.track.id); list.push(x.track); box?.add(x.track); } next = d.next_href; } catch (e) { fail(e); return false; } finally { btn.disabled = false; busy = null; label(); } })();
     const all = async () => { while (next && my === view) if (await more() === false) break; };
     btn.onclick = more; if (next) await more(); label(); tintPage(list[0]); box = trackList(list, { tools: true, filter: true, onFilter: all });
+    renew(own.likes).then(n => { if (n && box.isConnected) box.redraw(); }).catch(() => {});
     new IntersectionObserver(e => { if (e[0].isIntersecting && next) more(); }, { root: $('#main'), rootMargin: '700px' }).observe(btn);
     return [...head({ title: 'Лайки', likes: true }, sub, list), box, btn, !list.length && empty(me ? 'Лайков нет, или они скрыты в профиле.' : 'Нажми на сердечко у любого трека, и он появится тут.', !me && 'Подключить мой SoundCloud', () => go('login'))].filter(Boolean);
   },
@@ -414,7 +422,8 @@ const pages = {
     if (o) {
       tintPage(o); const h = head(o, el('span', { className: 'dim', textContent: tracksN(o.tracks.length) + ', хранится в Nimbus' }), o.tracks);
       h[1].append(el('button', { className: 'lnk', textContent: 'Удалить плейлист', onclick: () => toast('Удалить «' + o.title + '»?', ['Удалить', () => { own.sets = own.sets.filter(p => p !== o); keep(); go('home'); }]) }));
-      return [...h, o.tracks.length ? trackList(o.tracks, { tools: true, filter: true }) : empty('Тут пока нет треков.')];
+      const tv = o.tracks.length && trackList(o.tracks, { tools: true, filter: true }); if (tv) renew(o.tracks).then(n => { if (n) { store.set('own', { ...own, likes: own.likes.map(slim), sets: own.sets.map(s => ({ ...s, tracks: s.tracks.map(slim) })) }); if (tv.isConnected) tv.redraw(); } }).catch(() => {});
+      return [...h, o.tracks.length ? tv : empty('Тут пока нет треков.')];
     }
     const sys = String(id).includes('system-playlists'), p = await get((sys ? '/system-playlists/' : '/playlists/') + id, { representation: 'full' });
     const list = await hydrate(p.tracks || []);
@@ -434,8 +443,13 @@ const pages = {
     const show = async () => { if (my !== view) return clearInterval(tm); const s = await call('discordStatus').catch(() => 'off'); st.textContent = on.checked && !/^\d{17,20}$/.test(id.value.trim()) ? 'Вставь Application ID, там только цифры.' : text[s]; st.className = s === 'bad' ? 'bad' : 'dim'; };
     const save = async () => { await Presence.save({ on: on.checked, id: /^\d{17,20}$/.test(id.value.trim()) ? id.value.trim() : '' }); show(); };
     const tm = setInterval(show, 1000); on.onchange = save; id.oninput = save; show();
+    // сеть
+    const px = el('input', { className: 'field', placeholder: 'socks5://127.0.0.1:1080', ariaLabel: 'Адрес прокси', value: await call('proxyGet').catch(() => '') }), ns = el('div', { className: 'dim', role: 'status', textContent: 'Проверяю…' }), sv = el('button', { className: 'btn', textContent: 'Сохранить и проверить' });
+    const look = async () => { ns.className = 'dim'; ns.textContent = 'Проверяю…'; try { const g = await call('geo'); ns.textContent = 'SoundCloud видит Nimbus в стране: ' + country(g.code) + '. Ответил за ' + (g.ms / 1000).toFixed(1).replace('.', ',') + ' с.'; } catch (e) { ns.className = 'bad'; ns.textContent = px.value.trim() ? 'Через этот прокси SoundCloud не открылся. ' + e.message : e.message; } };
+    const fp = el('form', { className: 'imp', onsubmit: async e => { e.preventDefault(); sv.disabled = true; try { await call('proxySet', px.value); kept.clear(); store.set('home', null); Player.forget(); (altFor.tried || new Set()).clear(); await look(); if (ns.className !== 'bad') loadMe().catch(() => {}); } catch (err) { ns.className = 'bad'; ns.textContent = err.message; } sv.disabled = false; } }, el('h2', { textContent: 'Сеть', style: 'margin:22px 0 0' }), ns,
+      el('div', { className: 'dim', textContent: 'От страны зависит, какие треки SoundCloud отдаёт целиком. Если Nimbus ходит мимо твоего VPN, впиши сюда адрес прокси. Пустое поле: как вся система.' }), px, el('div', {}, sv)); look();
     return [el('div', { className: 'imp' }, el('h1', { textContent: 'Настройки' }), el('h2', { textContent: 'Discord', style: 'margin:14px 0 0' }), el('label', {}, on, 'Показывать в Discord, что я слушаю'), id, st,
-      el('div', { className: 'dim', textContent: 'Статус виден, только пока играет музыка. На паузе он пропадает.' }))];
+      el('div', { className: 'dim', textContent: 'Статус виден, только пока играет музыка. На паузе он пропадает.' })), fp];
   },
   move: async () => [importer]
 };

@@ -113,7 +113,7 @@ const Player = (() => {
   ms.setActionHandler('nexttrack', () => next()); ms.setActionHandler('previoustrack', prev);
 
   return {
-    audio, S, cur, locked, playList, resolve: t => source(t, best), warm, next: () => next(false), prev, toggle,
+    audio, S, cur, locked, playList, resolve: t => source(t, best), warm, forget() { plans.clear(); mem.clear(); warmed = 0; }, next: () => next(false), prev, toggle,
     on: f => subs.push(f), hooks: h => { ({ onLocked, onError, source, related } = h); },
     jump(i) { S.pos = i; skipped = retried = 0; load(false); },
     addNext(t) { if (!cur()) return playList([t]); S.queue.splice(S.pos + 1, 0, t); emit(); },

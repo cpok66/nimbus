@@ -1,7 +1,7 @@
 {
-  "version": "1.8.1",
-  "file": "nimbus-1.8.1.asar",
-  "sha256": "c6fcd0cf6ff3faaf54ab4d63f4e1dfd220b4f7801760600882f8fe6c59476f85",
+  "version": "1.9.0",
+  "file": "nimbus-1.9.0.asar",
+  "sha256": "bfdebaa6c5cdef54c2372f0a6b3ce760fc0b987284eb01f97020a621ab73d238",
   "shell": "1.4.0",
-  "notes": "Закрытые и урезанные треки чаще играют целиком"
+  "notes": "Страна и прокси в настройках, свежие данные по трекам"
 }

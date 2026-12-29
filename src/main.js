@@ -118,13 +118,40 @@ handle('discordStatus', () => discord.status());
 handle('presence', p => { discord.show(p); return true; });
 // Статистика лежит только на этом компьютере: каждая строчка файла это кусочек прослушивания
 const statsFile = () => path.join(app.getPath('userData'), 'stats.jsonl');
+// Свой прокси. По умолчанию Nimbus ходит как вся система
+const netFile = () => path.join(app.getPath('userData'), 'net.json');
+let proxy = null;
+function parseProxy(s) {
+  s = String(s || '').trim(); if (!s) return null; if (!/^\w+:\/\//.test(s)) s = 'http://' + s;
+  let u; try { u = new URL(s.replace(/^socks5h?:/i, 'socks5x:').replace(/^socks4a?:/i, 'socks4x:').replace(/^(https?):/i, '$1x:')); } catch { throw Error('Не понял адрес. Пример: socks5://127.0.0.1:1080'); }
+  const kind = u.protocol.slice(0, -2); if (!['http', 'https', 'socks4', 'socks5'].includes(kind) || !/^[\w.-]+$|^\[[\da-f:]+\]$/i.test(u.hostname) || !u.port) throw Error('Не понял адрес. Пример: socks5://127.0.0.1:1080');
+  if (u.username) throw Error('Прокси с логином и паролем не поддерживается. Нужен адрес без пароля.');
+  return { rule: kind + '://' + u.hostname + ':' + u.port };
+}
+async function useProxy(p) {
+  proxy = p; const c = p ? { proxyRules: p.rule, proxyBypassRules: '<local>' } : { mode: 'system' };
+  for (const s of [sc, session.defaultSession]) { await s.setProxy(c); await s.closeAllConnections(); }
+  if (helper && !helper.isDestroyed()) helper.destroy(); helper = null;
+}
+function savedProxy() { try { return parseProxy(JSON.parse(fs.readFileSync(netFile(), 'utf8')).rule); } catch { return null; } }
+handle('proxySet', async s => {
+  const p = parseProxy(s); await useProxy(p);
+  if (p) fs.writeFileSync(netFile(), JSON.stringify(p)); else fs.rmSync(netFile(), { force: true });
+  return p ? p.rule : '';
+});
+handle('proxyGet', () => proxy ? proxy.rule : '');
+handle('geo', async () => { // какую страну видит SoundCloud
+  const t = Date.now(), r = await sc.fetch(SITE + '/discover', { cache: 'no-store', signal: AbortSignal.timeout(20000) }), h = await r.text(), m = h.match(/"country_code":"(\w\w)"/);
+  if (!r.ok || !m) throw Error('SoundCloud не открылся (код ' + r.status + ').'); return { code: m[1], ms: Date.now() - t };
+});
 handle('statsLoad', () => { try { return fs.readFileSync(statsFile(), 'utf8'); } catch { return ''; } });
 handle('statsAdd', lines => { const s = lines.map(x => JSON.stringify(x)).join('\n') + '\n'; if (s.length > 1e6) throw Error('Слишком много данных'); fs.appendFileSync(statsFile(), s); return true; });
 handle('statsClear', () => { try { fs.renameSync(statsFile(), statsFile() + '.old'); } catch {} return true; });
 handle('open', url => { if (okHost(url, isSC)) shell.openExternal(url); return true; });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   sc = session.fromPartition('persist:soundcloud');
+  const kept = savedProxy(); if (kept) await useProxy(kept).catch(() => {});
   Menu.setApplicationMenu(null);
   protocol.handle('app', req => {
     const name = path.basename(decodeURIComponent(new URL(req.url).pathname)) || 'index.html';
