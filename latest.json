@@ -1,7 +1,7 @@
 {
-  "version": "1.10.0",
-  "file": "nimbus-1.10.0.asar",
-  "sha256": "d26c88b3be68246b8a3a1661d4812defca75f970835f3a7d320b33f9b91e6e38",
+  "version": "1.11.0",
+  "file": "nimbus-1.11.0.asar",
+  "sha256": "effeea9391126f7b10588551fbccb90780824a5caa2b8ae6a9c8e315525a0ed0",
   "shell": "1.4.0",
-  "notes": "Чёрная тема, снег и дождь, панели тянутся мышкой"
+  "notes": "Радар новинок и пауза по пробелу"
 }

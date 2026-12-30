@@ -140,6 +140,10 @@ handle('proxySet', async s => {
   return p ? p.rule : '';
 });
 handle('proxyGet', () => proxy ? proxy.rule : '');
+handle('channel', async (name, before) => { // открытая веб-версия телеграм-канала
+  if (!/^[A-Za-z]\w{3,31}$/.test(name)) throw Error('Неверное имя канала'); const u = 'https://t.me/s/' + name + (Number(before) > 0 ? '?before=' + Number(before) : '');
+  const r = await session.defaultSession.fetch(u, { signal: AbortSignal.timeout(15000) }).catch(() => { throw Error('Телеграм не отвечает.'); }); const h = await r.text(); if (!r.ok || !h.includes('tgme_channel_info')) throw Error('Канал @' + name + ' не открылся. Он точно открытый?'); return h.slice(0, 3e6);
+});
 handle('geo', async () => { // какую страну видит SoundCloud
   const t = Date.now(), r = await sc.fetch(SITE + '/discover', { cache: 'no-store', signal: AbortSignal.timeout(20000) }), h = await r.text(), m = h.match(/"country_code":"(\w\w)"/);
   if (!r.ok || !m) throw Error('SoundCloud не открылся (код ' + r.status + ').'); return { code: m[1], ms: Date.now() - t };
