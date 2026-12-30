@@ -1,7 +1,7 @@
 {
-  "version": "1.11.0",
-  "file": "nimbus-1.11.0.asar",
-  "sha256": "effeea9391126f7b10588551fbccb90780824a5caa2b8ae6a9c8e315525a0ed0",
+  "version": "1.11.1",
+  "file": "nimbus-1.11.1.asar",
+  "sha256": "11ab203c564f021ee81e10d388aa9f64d91c2b00ef45d503596fe9a1bf9981ca",
   "shell": "1.4.0",
-  "notes": "Радар новинок и пауза по пробелу"
+  "notes": "Мягкая чёрная тема, меньше нагрузки"
 }

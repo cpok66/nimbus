@@ -1,8 +1,9 @@
 // Оформление: ширина панелей, темы, живой фон и таймер сна
 const Look = (() => {
   const B = document.body, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const cfg = Object.assign({ theme: 'black', fx: still ? 'none' : 'snow', amount: 50, beat: true, tint: true, L: 296, R: 328 }, store.get('look', {})), keepCfg = () => store.set('look', cfg);
-  const THEMES = { black: 'Чёрная', dark: 'Тёмно-серая' }, FX = { none: 'Без эффекта', snow: 'Снег', rain: 'Дождь', stars: 'Звёзды', ember: 'Искры' };
+  const cfg = Object.assign({ theme: 'soft', fx: still ? 'none' : 'snow', amount: 25, beat: true, tint: true, dim: 0, L: 296, R: 328 }, store.get('look', {})), keepCfg = () => store.set('look', cfg);
+  if (cfg.v !== 2) { if (cfg.theme === 'black') cfg.theme = 'soft'; cfg.amount = Math.min(cfg.amount, 25); cfg.v = 2; } // первая версия была слишком резкой для глаз
+  const THEMES = { soft: 'Мягкая чёрная', black: 'Полностью чёрная', dark: 'Тёмно-серая' }, FX = { none: 'Без эффекта', snow: 'Снег', rain: 'Дождь', stars: 'Звёзды', ember: 'Искры' };
 
   // ---------- ширина панелей ----------
   const SLIM = 76, MIN = 210, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), now = $('#now');
@@ -31,7 +32,7 @@ const Look = (() => {
   new MutationObserver(() => { size(); mark(); }).observe(now, { attributes: true, attributeFilter: ['hidden'] }); addEventListener('resize', size);
 
   // ---------- живой фон ----------
-  const cv = el('canvas', { id: 'fx' }), dv = el('canvas', { id: 'drift' }), g = cv.getContext('2d'), d = dv.getContext('2d'); B.prepend(cv); B.append(dv);
+  const cv = el('canvas', { id: 'fx' }), dv = el('canvas', { id: 'drift' }), g = cv.getContext('2d'), d = dv.getContext('2d'); shade = el('div', { id: 'shade', hidden: true }); B.prepend(cv); B.append(dv, shade);
   let P = [], W = 0, H = 0, raf = 0, asleep = false, last = 0, energy = 0, mean = .4, pile = new Float32Array(0), fallen = [], track = 0, wind = 0, shot = null, tone = '#ffb27a', dirty = true;
   const STEP = 4, floor = () => H - 84, rnd = (a, b) => a + Math.random() * (b - a);
   function spawn(p = {}, any) {
@@ -46,15 +47,15 @@ const Look = (() => {
   function fill() { const per = { snow: 5200, rain: 5200, stars: 5600, ember: 7000 }[cfg.fx]; const n = per ? Math.min(420, Math.round(W * H / per * (cfg.amount / 50))) : 0; while (P.length > n) P.pop(); while (P.length < n) P.push(spawn({}, true)); }
   function loud() { // громкость берём из волны трека: звук не трогаем
     const t = Player.cur(), a = Player.audio, w = t && !a.paused && waves.get(t.id), D = a.duration; if (!cfg.beat || !w || !D) return 0;
-    const v = w[Math.min(w.length - 1, Math.floor(a.currentTime / D * w.length))] || 0; mean += (v - mean) * .01; return clamp((v - mean * .8) * 2.2, 0, 1);
+    const v = w[Math.min(w.length - 1, Math.floor(a.currentTime / D * w.length))] || 0; mean += (v - mean) * .01; return clamp((v - mean * .8) * 1.1, 0, .5);
   }
   function shake(power = 1) { // сугроб осыпается вниз
     for (let i = 0; i < pile.length; i += 2) if (pile[i] > 1.5 && fallen.length < 500) fallen.push({ x: i * STEP, y: 44 - pile[i], v: rnd(-60, -10) * power, u: rnd(-40, 40), r: rnd(.8, 2.2) });
     pile.fill(0); dirty = true;
   }
   function frame(t) {
-    raf = requestAnimationFrame(frame); const dt = Math.min(.05, (t - last) / 1000); if (dt < .015) return; last = t; // не больше 60 кадров
-    energy += (loud() - energy) * Math.min(1, dt * 6); const id = Player.cur()?.id || 0; if (id !== track) { if (track && cfg.fx === 'snow') shake(); track = id; }
+    raf = requestAnimationFrame(frame); const dt = Math.min(.07, (t - last) / 1000); if (dt < .031) return; last = t; // 30 кадров в секунду хватает
+    energy += (loud() - energy) * Math.min(1, dt * 2); const id = Player.cur()?.id || 0; if (id !== track) { if (track && cfg.fx === 'snow') shake(); track = id; }
     wind = Math.sin(t / 5200) * 16 + Math.sin(t / 1900) * 6; const k = cfg.fx, e = energy, F = floor(); g.clearRect(0, 0, W, H);
     if (k === 'snow') { g.fillStyle = '#fff'; for (const p of P) { p.y += p.v * (1 + e * 1.5) * dt; p.x += (wind * (.4 + p.z) + Math.sin(t / 900 + p.s) * (10 + e * 26)) * dt; if (p.y > F - 2) { const i = Math.floor((p.x - 8) / STEP); if (i >= 0 && i < pile.length && pile[i] < 17) { pile[i] += p.r * .55; dirty = true; } spawn(p); continue; } if (p.x < -50) p.x = W + 40; if (p.x > W + 50) p.x = -40; g.globalAlpha = p.a; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 6.3); g.fill(); } }
     if (k === 'rain') { const sx = .09 + wind / 400; g.lineWidth = 1.1; g.strokeStyle = '#b9cdf2'; for (const p of P) { p.y += p.v * (1 + e * .35) * dt; p.x += p.v * sx * dt; if (p.y > F) { if (fallen.length < 90) fallen.push({ x: p.x - 8, y: 42, ring: 0, a: p.a * 2 }); spawn(p); p.x -= H * sx * .5; continue; } g.globalAlpha = Math.min(1, p.a * (1 + e)); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.l * sx, p.y - p.l * (1 + e * .5)); g.stroke(); } }
@@ -71,14 +72,15 @@ const Look = (() => {
   }
   // мышка разгребает сугроб
   addEventListener('pointermove', e => { if (cfg.fx !== 'snow' || Math.abs(e.clientY - floor() + 6) > 16) return; const c = (e.clientX - 8) / STEP; for (let i = Math.max(0, Math.floor(c - 7)); i < Math.min(pile.length, c + 7); i++) { if (pile[i] > 2 && Math.random() < .25 && fallen.length < 300) fallen.push({ x: i * STEP, y: 44 - pile[i], v: rnd(-90, -30), u: clamp(e.movementX * 12, -160, 160), r: rnd(.8, 2) }); pile[i] *= .35; } dirty = true; });
-  const run = () => { cancelAnimationFrame(raf); raf = 0; if (cfg.fx !== 'none' && !asleep) { last = performance.now(); raf = requestAnimationFrame(frame); } };
+  let away = false; addEventListener('blur', () => { away = true; run(); }); addEventListener('focus', () => { away = false; run(); }); // ушёл в игру или браузер: фон замирает и ничего не тратит
+  const run = () => { cancelAnimationFrame(raf); raf = 0; B.classList.toggle('rest', asleep || away); if (cfg.fx !== 'none' && !asleep && !away) { last = performance.now(); raf = requestAnimationFrame(frame); } };
   window.onSleep?.(v => { asleep = v; run(); });
   new MutationObserver(() => { const w = !!$('#wrap'); if (w !== covered) { covered = w; asleep = w; run(); } }).observe(B, { childList: true }); let covered = false; // во время итогов фон отдыхает
   addEventListener('resize', () => { fit(); fill(); });
   Player.on(() => { const c = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim(); if (Player.cur()) tint(Player.cur()).then(x => { if (x) tone = x.acc === '#ffffff' ? '#ffb27a' : x.acc; }); });
 
   function apply(restart = true) {
-    B.classList.toggle('black', cfg.theme === 'black'); B.classList.toggle('fx', cfg.fx !== 'none'); B.classList.toggle('plain', !cfg.tint); dv.hidden = !['snow', 'rain'].includes(cfg.fx);
+    B.classList.toggle('black', cfg.theme !== 'dark'); B.classList.toggle('soft', cfg.theme === 'soft'); shade.style.opacity = cfg.dim / 100; shade.hidden = !cfg.dim; B.classList.toggle('fx', cfg.fx !== 'none'); B.classList.toggle('plain', !cfg.tint); dv.hidden = !['snow', 'rain'].includes(cfg.fx);
     if (restart) { P = []; fallen = []; pile.fill(0); g.clearRect(0, 0, W, H); d.clearRect(0, 0, dv.width, 44); } fit(); fill(); run(); mark();
   }
   const set = (k, v, restart) => { cfg[k] = v; keepCfg(); apply(restart); };
@@ -101,12 +103,13 @@ const Look = (() => {
   pages.settings = async () => {
     const out = await old(), pick = (names, k) => { const box = el('div', { className: 'sw' }); const draw = () => box.replaceChildren(...Object.entries(names).map(([v, n]) => { const b = el('button', { className: cfg[k] === v ? 'on' : '', ariaPressed: String(cfg[k] === v), onclick: () => { set(k, v); draw(); } }, thumb(k, v), el('span', { textContent: n })); return b; })); draw(); return box; };
     const am = el('input', { className: 'vol', style: 'width:100%', type: 'range', min: 10, max: 100, value: cfg.amount, ariaLabel: 'Сколько частиц' }), pv = () => am.style.setProperty('--v', (am.value - 10) / .9 + '%'); pv(); am.oninput = () => { pv(); set('amount', +am.value, false); };
+    const dm = el('input', { className: 'vol', style: 'width:100%', type: 'range', min: 0, max: 60, value: cfg.dim, ariaLabel: 'Затемнение' }), pd = () => dm.style.setProperty('--v', dm.value / .6 + '%'); pd(); dm.oninput = () => { pd(); set('dim', +dm.value, false); };
     const chk = (k, t) => { const c = el('input', { type: 'checkbox', checked: cfg[k] }); c.onchange = () => set(k, c.checked, false); return el('label', {}, c, t); };
-    out[0].firstChild.after(el('h2', { textContent: 'Оформление', style: 'margin:14px 0 0' }), pick(THEMES, 'theme'), pick(FX, 'fx'), el('div', { className: 'rowset' }, 'Сколько частиц', am), chk('beat', 'Фон двигается под музыку'), chk('tint', 'Красить страницу под обложку')); return out;
+    out[0].firstChild.after(el('h2', { textContent: 'Оформление', style: 'margin:14px 0 0' }), pick(THEMES, 'theme'), pick(FX, 'fx'), el('div', { className: 'rowset' }, 'Затемнение', dm, 'Сколько частиц', am), chk('beat', 'Фон двигается под музыку'), chk('tint', 'Красить страницу под обложку')); return out;
   };
   function thumb(k, v) { // маленькая картинка вместо названия цвета
     const c = el('canvas', { width: 256, height: 140 }), x = c.getContext('2d'); let s = 5; const r = () => (s = s * 16807 % 2147483647) / 2147483647; x.fillStyle = k === 'theme' && v === 'dark' ? '#1c1c1c' : '#000'; x.fillRect(0, 0, 256, 140);
-    if (k === 'theme') { x.fillStyle = v === 'dark' ? '#2b2b2b' : '#121212'; x.fillRect(16, 18, 50, 104); x.fillRect(76, 18, 104, 104); x.fillRect(190, 18, 50, 104); }
+    if (k === 'theme') { x.fillStyle = v === 'dark' ? '#2b2b2b' : v === 'soft' ? '#1d1d1f' : '#0d0d0d'; x.fillRect(16, 18, 50, 104); x.fillRect(76, 18, 104, 104); x.fillRect(190, 18, 50, 104); }
     else for (let i = 0; i < 46; i++) { const a = r() * 256, b = r() * 140, z = r(); x.globalAlpha = .25 + z * .7; x.fillStyle = x.strokeStyle = v === 'ember' ? '#ff9a5c' : v === 'rain' ? '#b9cdf2' : '#fff'; x.beginPath(); if (v === 'rain') { x.moveTo(a, b); x.lineTo(a - 4, b - 18 - z * 14); x.stroke(); } else if (v !== 'none') { x.arc(a, b, v === 'stars' ? .6 + z * 1.6 : 1.2 + z * 3, 0, 6.3); x.fill(); } } return c;
   }
   size(); apply(); return { cfg, focus, set, size, shake, stats: () => ({ n: P.length, pile: Math.max(0, ...pile), energy, raf: !!raf }) };
