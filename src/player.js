@@ -106,7 +106,7 @@ const Player = (() => {
   audio.onpause = () => { if (!S.loading && !audio.ended) { S.playing = false; emit(); } };
   let stall; const calm = () => { clearTimeout(stall); stall = null; };
   audio.onwaiting = () => { S.loading = true; emit(); calm(); const my = gen; stall = setTimeout(() => { if (my !== gen || audio.paused) return; hls?.startLoad(audio.currentTime); stall = setTimeout(() => { if (my !== gen || audio.paused || ahead() > 1) return; low = Date.now() + 600e3; broken('Интернет слишком медленный, трек не грузится'); }, 9000); }, 6000); };
-  audio.onended = () => { if (S.repeat === 'one') { audio.currentTime = 0; audio.play(); } else next(true); };
+  audio.onended = () => { if (S.stopAfter) { S.stopAfter = false; S.playing = false; emit(); return; } if (S.repeat === 'one') { audio.currentTime = 0; audio.play(); } else next(true); };
   audio.onerror = () => { if (audio.src && !hls) broken('Трек не загрузился'); };
   const ms = navigator.mediaSession;
   ms.setActionHandler('play', toggle); ms.setActionHandler('pause', toggle);

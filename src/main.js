@@ -169,6 +169,7 @@ app.whenReady().then(async () => {
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#000000', symbolColor: '#ababab', height: 48 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
   win.once('ready-to-show', () => win.show());
+  for (const [e, v] of [['minimize', true], ['hide', true], ['restore', false], ['show', false]]) win.on(e, () => win?.webContents.send('sleep', v));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('closed', () => { win = null; app.quit(); if (helper && !helper.isDestroyed()) helper.destroy(); });
