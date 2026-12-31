@@ -32,6 +32,7 @@ function toast(text, ...acts) {
 }
 async function call(name, ...a) { const r = await host[name](...a); if (r.error) throw Error(r.error); return r.ok; }
 class ApiError extends Error { constructor(m, status) { super(m); this.status = status; } }
+let loginAt = 0; // после входа треки надо спросить заново: с подпиской их отдают целиком
 const seen = new WeakMap(), stamp = d => { const n = Date.now(); for (const x of Array.isArray(d) ? d : d?.collection || d?.tracks || [d]) { const t = x?.track || x; if (t?.media) seen.set(t, n); } return d; };
 async function api(method, url, q, body) {
   if (q) url += '?' + new URLSearchParams(q);
@@ -110,7 +111,7 @@ const source30 = {}; // про отрывок говорим один раз з�
 Player.hooks({
   async source(t, best) {
     // данные из списка свежие: лишний запрос не нужен
-    let track = t.media && t.track_authorization && Date.now() - (seen.get(t) || 0) < 20 * 60e3 ? t : await get('/tracks/' + t.id), from = track, r;
+    let track = t.media && t.track_authorization && Date.now() - (seen.get(t) || 0) < 20 * 60e3 && (seen.get(t) || 0) > loginAt ? t : await get('/tracks/' + t.id), from = track, r;
     const cutUp = track.snip || track.policy === 'SNIP';
     if (Player.locked(track)) { from = await altFor(track); t.alt = from && !kin(from, track) ? from.user?.username || '' : ''; if (!from) return { track }; }
     else if (cutUp) { // отдают только отрывок: берём полную загрузку, если её выложил сам исполнитель
@@ -278,7 +279,9 @@ function likeBtn(t) {
     if (!real() && !add && !isOwnLike(t.id)) return toast('Этот лайк стоит в SoundCloud, убрать его можно на сайте', ['Открыть сайт', () => call('open', t.permalink_url)]);
     b.disabled = true;
     try { if (isOwnLike(t.id) && !add) { own.likes = own.likes.filter(x => x.id !== t.id); keep(); } else if (!real()) { own.likes.unshift(slim(t)); keep(); }
-      if (real()) await api(add ? 'PUT' : 'DELETE', '/users/' + me.id + '/track_likes/' + t.id); add ? liked.add(t.id) : liked.delete(t.id); drawSide();
+      if (real() && !(isOwnLike(t.id) && add)) try { await api(add ? 'PUT' : 'DELETE', '/users/' + me.id + '/track_likes/' + t.id); }
+        catch (err) { if (!add || err.status !== 403) throw err; own.likes.unshift(slim(t)); keep(); if (!likeBtn.told) { likeBtn.told = true; toast('SoundCloud не принял лайк, поэтому сохранил его в Nimbus'); } }
+      add ? liked.add(t.id) : liked.delete(t.id); drawSide();
       document.querySelectorAll('.like[data-id="' + t.id + '"]').forEach(x => { x.classList.toggle('on', add); x.title = x.ariaLabel = add ? 'Убрать лайк' : 'Лайк'; });
     } catch (err) { fail(err); }
     b.disabled = false;
@@ -350,7 +353,7 @@ async function addTo(p, t) {
   } catch (e) { fail(e); }
 }
 const createPlaylist = (title, ids, hidden) => api('POST', '/playlists', null, { playlist: { title, sharing: hidden ? 'private' : 'public', tracks: ids, _resource_id: 'f-', _resource_type: 'playlist' } });
-async function newPlaylist(t) { if (!real()) { newOwn(t.title, [t]); return toast('Создал плейлист «' + t.title + '»'); } try { await createPlaylist(t.title, [t.id], true); toast('Создал приватный плейлист «' + t.title + '»'); loadMine(); } catch (e) { fail(e); } }
+async function newPlaylist(t) { if (!real()) { newOwn(t.title, [t]); return toast('Создал плейлист «' + t.title + '»'); } try { await createPlaylist(t.title, [t.id], true); toast('Создал приватный плейлист «' + t.title + '»'); loadMine(); } catch (e) { if (e.status !== 403) return fail(e); newOwn(t.title, [t]); toast('SoundCloud не дал создать плейлист, сохранил его в Nimbus'); } }
 const openSet = p => go('set', p.kind === 'system-playlist' ? p.urn || p.id : p.id);
 async function playSet(o) {
   try {
@@ -417,7 +420,22 @@ const pages = {
       try { const u = await get('/resolve', { url: 'https://soundcloud.com/' + nick }); if (u.kind !== 'user') throw Error('Это ссылка не на профиль.'); store.set('profile', u.id); await loadMe(); toast('Подключил профиль ' + u.username); go('home'); }
       catch (err) { msg.textContent = err.status === 404 ? 'Такого профиля нет. Проверь ссылку.' : err.message; } b.disabled = false;
     } }, el('h1', { textContent: 'Подключить SoundCloud' }), el('div', { className: 'dim', textContent: 'Вставь ссылку на свой профиль. Входить и вводить пароль не нужно. Появятся твои открытые плейлисты и лайки, а новые лайки и плейлисты будут храниться в Nimbus.' }), inp, el('div', {}, b), msg);
-    return [f];
+    if (real()) return accountPage();
+    // вход: человек входит в обычном браузере и переносит ключ сюда
+    const key = el('input', { className: 'field', type: 'password', autocomplete: 'off', spellcheck: false, placeholder: 'Значение oauth_token', ariaLabel: 'Ключ входа' }), km = el('div', { className: 'bad', role: 'status' }), kb = el('button', { className: 'btn', textContent: 'Войти' });
+    const step = (...x) => el('li', {}, ...x), cp = t => el('b', { textContent: t });
+    const k = el('form', { className: 'imp', onsubmit: async e => {
+      e.preventDefault(); km.textContent = ''; if (!key.value.trim()) { km.textContent = 'Сначала вставь ключ.'; return; } kb.disabled = true; kb.textContent = 'Проверяю…';
+      try { await call('loginKey', key.value); key.value = ''; kept.clear(); loginAt = Date.now(); await loadMe(); toast('Вошёл как ' + me.username); go('login', undefined, 1); }
+      catch (err) { km.textContent = err.message; } kb.disabled = false; kb.textContent = 'Войти';
+    } }, el('h1', { textContent: 'Войти в SoundCloud' }), el('div', { className: 'dim', textContent: 'Лайки и плейлисты будут общими с сайтом, и заработает твоя подписка.' }),
+      el('ol', { className: 'steps' }, step('Открой SoundCloud в своём браузере и войди там как обычно. ', el('button', { type: 'button', className: 'lnk', textContent: 'Открыть SoundCloud', onclick: () => call('open', 'https://soundcloud.com/discover') })),
+        step('На этой странице нажми ', cp('F12'), ' и вверху выбери вкладку ', cp('Application'), ' (по-русски «Приложение»). Если её не видно, нажми ', cp('»'), '.'),
+        step('Слева открой ', cp('Cookies'), ' (Файлы cookie), потом ', cp('https://soundcloud.com'), '.'),
+        step('Найди строку ', cp('oauth_token'), ', дважды нажми на её значение и скопируй.'), step('Вставь сюда:')),
+      key, el('div', {}, kb), km, el('div', { className: 'dim', textContent: 'Этот ключ работает как пароль. Никому его не отправляй. Nimbus хранит его только на этом компьютере и показывает только SoundCloud.' }));
+    f.querySelector('h1').replaceWith(el('h2', { textContent: 'Или без входа' }));
+    return [k, f];
   },
   async set(id) {
     const o = own.sets.find(p => p.id === id);
@@ -526,7 +544,7 @@ function drawSide() {
     upd?.version ? el('button', { className: 'move new', disabled: updBusy, title: upd.notes, onclick: doUpdate }, icon('down'), el('div', { className: 't' }, el('span', { textContent: updBusy ? 'Обновляю…' : 'Обновить до ' + upd.version }), upd.notes && el('small', { textContent: upd.notes })))
       : el('button', { className: 'ver', disabled: updBusy, onclick: () => checkUpdate() }, updBusy ? 'Проверяю…' : 'Проверить обновления', el('span', { textContent: version })));
   const gear = ib('gear', 'Настройки', () => go('settings'), 'rnd'); gear.dataset.p = 'settings';
-  acct.replaceChildren(gear, me ? el('button', { className: 'ava', title: me.username, ariaLabel: 'Аккаунт ' + me.username, onclick: e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 230, r.bottom + 6, [['Мой профиль', () => go('user', me.id)], [me.guest ? 'Отключить профиль' : 'Выйти', signOut]]); } }, art(me, 't120x120')) : el('button', { className: 'pill', textContent: 'Подключить', onclick: () => go('login') }));
+  acct.replaceChildren(gear, me ? el('button', { className: 'ava', title: me.username, ariaLabel: 'Аккаунт ' + me.username, onclick: e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 230, r.bottom + 6, [['Мой профиль', () => go('user', me.id)], [me.guest ? 'Войти в аккаунт' : 'Вход и подписка', () => go('login')], [me.guest ? 'Отключить профиль' : 'Выйти', signOut]]); } }, art(me, 't120x120')) : el('button', { className: 'pill', textContent: 'Войти', onclick: () => go('login') }));
   document.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === current.split(':')[0]));
   document.querySelectorAll('#mine [data-id]').forEach(b => b.classList.toggle('on', current === 'set:' + b.dataset.id));
 }
@@ -538,16 +556,32 @@ async function loadMine() {
   mine = [...all.values()]; drawSide();
 }
 async function loadMe() {
-  me = null; liked = new Set(own.likes.map(t => t.id)); mine = []; const site = await call('logged'), id = store.get('profile');
+  me = null; liked = new Set(own.likes.map(t => t.id)); mine = []; let site = await call('logged'); const id = store.get('profile');
   if (site || id) {
-    me = site ? await get('/me') : { ...await get('/users/' + id), guest: true }; drawSide();
+    if (site) try { me = await get('/me'); } catch (e) { if (e.status !== 401) throw e; await call('logout'); site = false; toast('Вход в SoundCloud закончился', ['Войти снова', () => go('login')]); if (!id) return drawSide(); }
+    if (!site) me = { ...await get('/users/' + id), guest: true }; drawSide();
     await Promise.allSettled([loadMine(), site && get('/me/track_likes/ids', { limit: 5000 }).then(d => { (d.collection || []).forEach(i => liked.add(i)); })]);
     if (current === 'home') go('home', undefined, 1);
     document.querySelectorAll('.like').forEach(b => b.classList.toggle('on', liked.has(+b.dataset.id)));
   }
   drawSide();
 }
-async function signOut() { try { store.set('profile', null); await call('logout'); await loadMe(); go('home'); } catch (e) { fail(e); } }
+const planOf = m => { const p = (m.consumer_subscription || m.consumer_subscriptions?.[0])?.product; if (!p) return 'SoundCloud не сказал'; const id = String(p.id || ''); return /dj/i.test(id) ? 'DJ' : /high/i.test(id) ? 'Go+' : /mid/i.test(id) ? 'Go' : /free/i.test(id) || !id ? 'нет' : p.name || id; };
+function accountPage() { // что даёт подписка, видно по настоящим трекам Go+
+  const res = el('div', { className: 'dim', role: 'status' }), b = el('button', { className: 'btn', textContent: 'Проверить Go+' });
+  const run = async () => {
+    b.disabled = true; res.textContent = 'Проверяю…';
+    try {
+      const L = []; for (const q of ['Miguel Sky Walker', 'Travis Scott', 'The Weeknd', 'Drake']) L.push(...((await api('GET', '/search/tracks', { q, limit: 50 })).collection || []).filter(t => t.monetization_model === 'SUB_HIGH_TIER'));
+      const seenId = new Set(); for (let i = L.length; i--;) seenId.has(L[i].id) ? L.splice(i, 1) : seenId.add(L[i].id);
+      const full = L.filter(t => t.policy !== 'SNIP' && t.policy !== 'BLOCK'), here = full.filter(t => !Player.locked(t));
+      res.textContent = !L.length ? 'SoundCloud не показал треков Go+, проверить не на чем.' : !full.length ? 'Go+ не работает: из ' + L.length + ' треков Go+ все отдаются отрывками или закрыты.' : 'Go+ работает: целиком открыто ' + full.length + ' из ' + L.length + ' треков Go+. В Nimbus играет ' + here.length + (here.length < full.length ? ', остальные защищены и играют только на сайте.' : '.');
+    } catch (e) { res.textContent = e.message; } b.disabled = false;
+  };
+  b.onclick = run; run();
+  return [el('div', { className: 'imp' }, el('h1', { textContent: me.username }), el('div', { className: 'dim', textContent: 'Ты вошёл в SoundCloud. Подписка: ' + planOf(me) + '.' }), res, el('div', {}, b, ' ', el('button', { className: 'btn sec', textContent: 'Выйти', onclick: signOut })))];
+}
+async function signOut() { try { store.set('profile', null); await call('logout'); kept.clear(); loginAt = Date.now(); await loadMe(); go('home'); } catch (e) { fail(e); } }
 
 // ---------- перенос из Spotify ----------
 const importer = (() => {
@@ -589,16 +623,17 @@ const importer = (() => {
     busy = false; start.disabled = false; start.textContent = 'Найти треки'; bar.hidden = true; count();
   };
   save.onclick = async () => {
-    if (!real()) { // без входа плейлист сохраняется в самом приложении
+    const local = () => { // без входа плейлист сохраняется в самом приложении
       const by = new Map(); rows.forEach(r => r.found.forEach(f => by.set(f.t.id, f.t))); const p = newOwn(name.value.trim() || 'Из Spotify', ids().map(i => by.get(i)));
       done = { key: key(), made: 1e6 }; count(); say('Готово, плейлист слева в меню.'); return toast('Перенёс: ' + tracksN(p.tracks.length), ['Открыть', () => go('set', p.id)]);
-    }
+    };
+    if (!real()) return local();
     const all = ids(), k = key(), n = Math.ceil(all.length / 500); if (done?.key !== k) done = { key: k, made: 0 };
     busy = true; start.disabled = true; count();
     try {
       for (let i = done.made; i < n; i++) { say('Создаю плейлист…'); await createPlaylist((name.value.trim() || 'Из Spotify') + (n > 1 ? ' (' + (i + 1) + ')' : ''), all.slice(i * 500, i * 500 + 500), priv.checked); done.made++; }
       say('Готово, плейлист слева в меню. Перенесено: ' + tracksN(all.length) + '.'); loadMine();
-    } catch (e) { say(e.message, true); if ([401, 403].includes(e.status)) fail(e); }
+    } catch (e) { busy = false; if (e.status === 403 && !done.made) { local(); say('SoundCloud не дал создать плейлист, поэтому он сохранён в Nimbus. Он слева в меню.'); } else { say(e.message, true); if ([401, 403].includes(e.status)) fail(e); } }
     busy = false; start.disabled = false; count();
   };
   return el('div', { className: 'imp' }, el('h1', { textContent: 'Перенос из Spotify' }), input, el('div', {}, start), bar, msg, filter, ul, fin);

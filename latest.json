@@ -1,7 +1,7 @@
 {
-  "version": "1.11.1",
-  "file": "nimbus-1.11.1.asar",
-  "sha256": "11ab203c564f021ee81e10d388aa9f64d91c2b00ef45d503596fe9a1bf9981ca",
+  "version": "1.12.0",
+  "file": "nimbus-1.12.0.asar",
+  "sha256": "4cbee2b176914334eb95c4b983d2c1dd03fc89306434d66cf6c8cea7ac678aa3",
   "shell": "1.4.0",
-  "notes": "Мягкая чёрная тема, меньше нагрузки"
+  "notes": "Вход в SoundCloud и проверка Go+"
 }

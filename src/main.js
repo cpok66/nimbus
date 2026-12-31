@@ -35,6 +35,9 @@ async function read(url, again) {
   const ask = () => sc.fetch(u.href, { headers: token ? { Authorization: 'OAuth ' + token } : {}, signal: AbortSignal.timeout(12000) });
   const r = await ask().catch(() => ask()); // сеть моргнула: ещё одна попытка
   if (r.status === 401 && !again) return read(url, true);
+  if (r.status === 401 && token && u.pathname !== '/me') { // вход закончился: музыка должна играть и без него
+    const g = await sc.fetch(u.href, { credentials: 'omit', signal: AbortSignal.timeout(12000) }); return { status: g.status, data: await g.json().catch(() => null) };
+  }
   return { status: r.status, data: await r.json().catch(() => null) };
 }
 
@@ -97,6 +100,18 @@ handle('api', (method, url, body) => {
 });
 handle('logged', async () => !!await cookie('oauth_token'));
 handle('login', login);
+handle('loginKey', async raw => { // человек вошёл в своём браузере и сам перенёс ключ входа сюда
+  const key = String(raw || '').trim().replace(/^oauth_token[\s=:]+/i, '').replace(/^OAuth\s+/i, '').replace(/^["']|["';]+$/g, '');
+  if (!/^[\w.~-]{15,1500}$/.test(key)) throw Error('Это не похоже на ключ. Скопируй значение из строки oauth_token целиком.');
+  const u = new URL(API + '/me'); u.searchParams.set('client_id', await getClientId());
+  const r = await sc.fetch(u.href, { credentials: 'omit', headers: { Authorization: 'OAuth ' + key }, signal: AbortSignal.timeout(15000) });
+  if (r.status === 401) throw Error('SoundCloud не принял ключ. Проверь, что ты вошёл в браузере, и скопируй его ещё раз.');
+  if (!r.ok) throw Error('SoundCloud ответил ошибкой ' + r.status + '. Попробуй позже.');
+  const me = await r.json(); if (!me?.id) throw Error('SoundCloud не отдал профиль. Попробуй ещё раз.');
+  if (helper && !helper.isDestroyed()) helper.destroy(); helper = null;
+  await sc.cookies.set({ url: SITE, domain: '.soundcloud.com', name: 'oauth_token', value: key, secure: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 365 * 86400 }); await sc.cookies.flushStore();
+  return true;
+});
 handle('logout', async () => { if (helper && !helper.isDestroyed()) helper.destroy(); helper = null; await sc.clearStorageData(); return true; });
 handle('check', async () => {
   if (helper && !helper.isDestroyed()) { helper.show(); helper.reload(); } else siteWindow({ parent: win, title: 'SoundCloud' }).loadURL(SITE + '/discover').catch(() => {});

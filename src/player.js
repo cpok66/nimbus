@@ -6,7 +6,7 @@ const Player = (() => {
   const emit = () => subs.forEach(f => f()), cur = () => S.queue[S.pos];
   const plain = t => (t.media?.transcodings || []).filter(x => /^(hls|progressive)$/.test(x.format.protocol));
   const locked = t => !!t.media?.transcodings?.length && !plain(t).length || t.policy === 'BLOCK';
-  const ORDER = ['aac_160k', 'mp3', 'aac_96k', 'opus', 'abr'];
+  const ORDER = ['aac_256k', 'aac_160k', 'mp3', 'aac_96k', 'opus', 'abr'];
   let low = 0; // если сеть не тянет, на 10 минут берём версию полегче
   const best = t => { const p = plain(t).sort((a, b) => rank(a) - rank(b)); return Date.now() < low && p.find(x => x.preset.startsWith('aac_96k')) || p[0]; };
 
