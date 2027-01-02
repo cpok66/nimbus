@@ -6,7 +6,7 @@ const ICON = {
   next: '<path class="f" d="M5 5l10 7-10 7z"/><path d="M18 5v14"/>', prev: '<path class="f" d="M19 5L9 12l10 7z"/><path d="M6 5v14"/>', shuffle: '<path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/>',
   repeat: '<path d="M4 12V9a2 2 0 0 1 2-2h13l-3-3M20 12v3a2 2 0 0 1-2 2H5l3 3"/>', one: '<path d="M4 12V9a2 2 0 0 1 2-2h13l-3-3M20 12v3a2 2 0 0 1-2 2H5l3 3M12 10v4"/>',
   vol: '<path class="f" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>', mute: '<path class="f" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
-  tiles: '<rect class="f" x="4" y="4" width="7" height="7" rx="1"/><rect class="f" x="13" y="4" width="7" height="7" rx="1"/><rect class="f" x="4" y="13" width="7" height="7" rx="1"/><rect class="f" x="13" y="13" width="7" height="7" rx="1"/>', list: '<path d="M4 6h16M4 12h16M4 18h10"/>', more: '<circle class="f" cx="5" cy="12" r="1"/><circle class="f" cx="12" cy="12" r="1"/><circle class="f" cx="19" cy="12" r="1"/>', note: '<path d="M9 18V6l10-2v12"/><circle class="f" cx="6.5" cy="18" r="2.5"/><circle class="f" cx="16.5" cy="16" r="2.5"/>', radar: '<circle cx="12" cy="12" r="2"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.5 19.5a10.6 10.6 0 0 1 0-15M19.5 4.5a10.6 10.6 0 0 1 0 15"/>', chart: '<path d="M5 20v-7M12 20V4M19 20v-11"/>', moon: '<path d="M20 14a8 8 0 1 1-10-10 7 7 0 0 0 10 10z"/>', snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>', focus: '<path d="M8 4v16M16 4v16M2 12h3M4 10l2 2-2 2M22 12h-3M20 10l-2 2 2 2"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', text: '<path d="M4 6h16M4 11h11M4 16h14M4 21h7"/>', full: '<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>', panel: '<path d="M4 5h16v14H4zM14.5 5v14"/>', back: '<path d="M15 5l-7 7 7 7"/>'
+  tiles: '<rect class="f" x="4" y="4" width="7" height="7" rx="1"/><rect class="f" x="13" y="4" width="7" height="7" rx="1"/><rect class="f" x="4" y="13" width="7" height="7" rx="1"/><rect class="f" x="13" y="13" width="7" height="7" rx="1"/>', list: '<path d="M4 6h16M4 12h16M4 18h10"/>', more: '<circle class="f" cx="5" cy="12" r="1"/><circle class="f" cx="12" cy="12" r="1"/><circle class="f" cx="19" cy="12" r="1"/>', note: '<path d="M9 18V6l10-2v12"/><circle class="f" cx="6.5" cy="18" r="2.5"/><circle class="f" cx="16.5" cy="16" r="2.5"/>', spark: '<path d="M12 3l2 6.5 6.5 2.5-6.5 2.5L12 21l-2-6.5L3.5 12 10 9.5z"/>', radar: '<circle cx="12" cy="12" r="2"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.5 19.5a10.6 10.6 0 0 1 0-15M19.5 4.5a10.6 10.6 0 0 1 0 15"/>', chart: '<path d="M5 20v-7M12 20V4M19 20v-11"/>', moon: '<path d="M20 14a8 8 0 1 1-10-10 7 7 0 0 0 10 10z"/>', snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>', focus: '<path d="M8 4v16M16 4v16M2 12h3M4 10l2 2-2 2M22 12h-3M20 10l-2 2 2 2"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', text: '<path d="M4 6h16M4 11h11M4 16h14M4 21h7"/>', full: '<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>', panel: '<path d="M4 5h16v14H4zM14.5 5v14"/>', back: '<path d="M15 5l-7 7 7 7"/>'
 };
 const icon = n => { const s = document.createElement('span'); s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[n] + '</svg>'; return s.firstChild; };
 const ib = (name, label, onclick, cls = '') => el('button', { className: cls, title: label, ariaLabel: label, onclick }, icon(name));
@@ -340,6 +340,7 @@ function trackMenu(t, x, y) {
   menu(x, y, [['Играть следующим', () => Player.addNext(t)], ['В конец очереди', () => Player.addEnd(t)],
     ['Добавить в плейлист', () => menu(x, y, [['+ Новый плейлист', () => newPlaylist(t)], ...[...own.sets, ...(real() ? mine.filter(p => p.user?.id === me.id) : [])].map(p => [p.title, () => addTo(p, t)])])],
     ...(ownSet() ? [['Убрать из плейлиста', () => { const p = ownSet(); p.tracks = p.tracks.filter(q => q.id !== t.id); keep(); go('set', p.id, 1); }]] : []),
+    ...(current === 'foryou' ? ForYou.menu(t) : []),
     ...(current === 'radar' && t.user ? [['Не показывать в радаре', () => Radar.hide(t.user)]] : []),
     ['Открыть исполнителя', () => t.user && go('user', t.user.id)], ['Открыть на SoundCloud', () => call('open', t.permalink_url)]]);
 }
@@ -542,7 +543,7 @@ function drawSide() {
   const fav = row(null, favArt(), 'Лайки', real() ? tracksN(liked.size) : me ? 'SoundCloud и Nimbus' : tracksN(own.likes.length), () => go('likes')); fav.dataset.p = 'likes';
   const mv = el('button', { className: 'move', onclick: () => go('move') }, icon('move'), 'Перенести из Spotify'); mv.dataset.p = 'move';
   const sb = el('button', { className: 'move', onclick: () => go('stats') }, icon('chart'), 'Статистика'); sb.dataset.p = 'stats';
-  $('#side').replaceChildren(el('h2', { textContent: 'Моя музыка' }), el('div', { id: 'mine' }, fav, allSets().map(p => row(p, art(p, 't120x120'), p.title, tracksN(p.local ? p.tracks.length : p.track_count || 0), () => openSet(p)))), typeof Radar === 'undefined' ? '' : Radar.button(), sb, mv,
+  $('#side').replaceChildren(el('h2', { textContent: 'Моя музыка' }), el('div', { id: 'mine' }, fav, allSets().map(p => row(p, art(p, 't120x120'), p.title, tracksN(p.local ? p.tracks.length : p.track_count || 0), () => openSet(p)))), typeof ForYou === 'undefined' ? '' : ForYou.button(), typeof Radar === 'undefined' ? '' : Radar.button(), sb, mv,
     upd?.version ? el('button', { className: 'move new', disabled: updBusy, title: upd.notes, onclick: doUpdate }, icon('down'), el('div', { className: 't' }, el('span', { textContent: updBusy ? 'Обновляю…' : 'Обновить до ' + upd.version }), upd.notes && el('small', { textContent: upd.notes })))
       : el('button', { className: 'ver', disabled: updBusy, onclick: () => checkUpdate() }, updBusy ? 'Проверяю…' : 'Проверить обновления', el('span', { textContent: version })));
   const gear = ib('gear', 'Настройки', () => go('settings'), 'rnd'); gear.dataset.p = 'settings';
@@ -557,11 +558,15 @@ async function loadMine() {
   const all = new Map(); for (const r of [a, b]) for (const x of r.value || []) { const p = x.playlist || x; if (p?.id && p.title) all.set(p.id, p); }
   mine = [...all.values()]; drawSide();
 }
+let loginTry = 0, loginT = 0;
+function relogin() { clearTimeout(loginT); loginT = setTimeout(() => loadMe().catch(() => {}), [8e3, 30e3, 120e3][loginTry] || 600e3); loginTry++; }
 async function loadMe() {
   Sync.reset(); me = null; liked = new Set(own.likes.map(t => t.id)); mine = []; let site = await call('logged'); const id = store.get('profile');
   if (site || id) {
-    if (site) try { me = await get('/me'); } catch (e) { if (e.status !== 401) throw e; await call('logout'); site = false; toast('Вход в SoundCloud закончился', ['Войти снова', () => go('login')]); if (!id) return drawSide(); }
-    if (!site) me = { ...await get('/users/' + id), guest: true }; drawSide();
+    // нет связи или SoundCloud разово не узнал вход: ничего не стираем, показываем запомненный аккаунт и пробуем ещё
+    if (site) try { me = await get('/me'); store.set('me', { id: me.id, username: me.username, avatar_url: me.avatar_url, consumer_subscription: me.consumer_subscription }); store.set('profile', me.id); loginTry = 0; }
+      catch (e) { const m = store.get('me'); relogin(); if (e.status === 401) { site = false; if (loginTry === 3) toast('SoundCloud не принимает вход. Похоже, ключ устарел', ['Войти снова', () => go('login')]); if (!id) return drawSide(); } else if (m) me = m; else throw e; }
+    if (!site) me = { ...await get('/users/' + id).catch(e => { relogin(); const m = store.get('me'); if (!m) throw e; return m; }), guest: true }; drawSide();
     await Promise.allSettled([loadMine(), Sync.pull()]); Sync.run();
     if (current === 'home') go('home', undefined, 1);
     document.querySelectorAll('.like').forEach(b => b.classList.toggle('on', liked.has(+b.dataset.id)));
@@ -583,7 +588,7 @@ function accountPage() { // что даёт подписка, видно по н
   b.onclick = run; run();
   return [el('div', { className: 'imp' }, el('h1', { textContent: me.username }), el('div', { className: 'dim', textContent: 'Ты вошёл в SoundCloud. Подписка: ' + planOf(me) + '.' }), res, el('div', {}, b, ' ', el('button', { className: 'btn sec', textContent: 'Выйти', onclick: signOut })))];
 }
-async function signOut() { try { store.set('profile', null); await call('logout'); kept.clear(); loginAt = Date.now(); await loadMe(); go('home'); } catch (e) { fail(e); } }
+async function signOut() { try { clearTimeout(loginT); loginTry = 0; store.set('profile', null); store.set('me', null); await call('logout'); kept.clear(); loginAt = Date.now(); await loadMe(); go('home'); } catch (e) { fail(e); } }
 
 // ---------- общие лайки с SoundCloud ----------
 // Из SoundCloud сюда: список лайков перечитывается сам. Отсюда в SoundCloud: лайки, которые лежат только в Nimbus, уходят по одному.

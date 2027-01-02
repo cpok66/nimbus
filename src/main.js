@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, protocol, net, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, protocol, net, Menu, safeStorage } = require('electron');
 const fs = require('fs'), path = require('path'), { pathToFileURL } = require('url');
 const { readPlaylist } = require('./spotify'), update = require('./update'), discord = require('./discord');
 const SITE = 'https://soundcloud.com', API = 'https://api-v2.soundcloud.com', ORIGIN = 'app://nimbus';
@@ -10,6 +10,22 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 app.on('window-all-closed', () => app.quit());
 
 const cookie = async name => (await sc.cookies.get({ url: SITE, name }))[0]?.value || null;
+// Вход лежит отдельным файлом, зашифрованным Windows. Сайт SoundCloud не может его стереть, как куки
+const keyFile = () => path.join(app.getPath('userData'), 'login.bin'); let keyMem, keyBad = false; // keyBad: SoundCloud сейчас не узнаёт вход, пробуем позже
+const canHide = () => { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } };
+async function saveKey(key) {
+  keyMem = key; keyBad = false; let ok = false;
+  if (canHide()) try { const f = keyFile(); fs.writeFileSync(f + '.new', safeStorage.encryptString(key)); fs.renameSync(f + '.new', f); ok = safeStorage.decryptString(fs.readFileSync(f)) === key; } catch {}
+  if (ok) await sc.cookies.remove(SITE, 'oauth_token').catch(() => {});
+  else await sc.cookies.set({ url: SITE, domain: '.soundcloud.com', name: 'oauth_token', value: key, secure: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 365 * 86400 });
+  await sc.cookies.flushStore();
+}
+async function getKey() {
+  if (keyMem) return keyMem;
+  try { keyMem = safeStorage.decryptString(fs.readFileSync(keyFile())) || null; } catch { keyMem = null; }
+  if (!keyMem) { const c = await cookie('oauth_token'); if (c && canHide()) await saveKey(c); else return c; } // вход из прошлых версий
+  return keyMem;
+}
 const okHost = (u, test) => { try { const x = new URL(u); return x.protocol === 'https:' && test(x.hostname); } catch { return false; } };
 const isSC = h => h === 'soundcloud.com' || h.endsWith('.soundcloud.com');
 
@@ -31,11 +47,12 @@ async function loadClientId() {
 async function read(url, again) {
   const u = new URL(url);
   u.searchParams.set('client_id', await getClientId(again));
-  const token = await cookie('oauth_token');
+  const my = u.pathname === '/me', key = await getKey(), token = keyBad && !my ? null : key;
   const ask = () => sc.fetch(u.href, { headers: token ? { Authorization: 'OAuth ' + token } : {}, signal: AbortSignal.timeout(12000) });
   const r = await ask().catch(() => ask()); // сеть моргнула: ещё одна попытка
   if (r.status === 401 && !again) return read(url, true);
-  if (r.status === 401 && token && u.pathname !== '/me') { // вход закончился: музыка должна играть и без него
+  if (my && key) keyBad = r.status === 401;
+  if (r.status === 401 && token && !my) { // вход не приняли: музыка должна играть и без него
     const g = await sc.fetch(u.href, { credentials: 'omit', signal: AbortSignal.timeout(12000) }); return { status: g.status, data: await g.json().catch(() => null) };
   }
   return { status: r.status, data: await r.json().catch(() => null) };
@@ -43,7 +60,7 @@ async function read(url, again) {
 
 // Изменения (лайки, плейлисты) отправляются из настоящей страницы SoundCloud, где пользователь уже вошёл.
 async function write(method, url, body) {
-  const token = await cookie('oauth_token');
+  const token = await getKey();
   if (!token) return { status: 401 };
   if (!helper || helper.isDestroyed()) {
     helper = siteWindow({ show: false, title: 'SoundCloud' });
@@ -98,7 +115,7 @@ handle('api', (method, url, body) => {
   if (!['POST', 'PUT', 'DELETE'].includes(method)) throw Error('Неверный запрос');
   return write(method, full, body);
 });
-handle('logged', async () => !!await cookie('oauth_token'));
+handle('logged', async () => !!await getKey());
 handle('login', login);
 handle('loginKey', async raw => { // человек вошёл в своём браузере и сам перенёс ключ входа сюда
   const key = String(raw || '').trim().replace(/^oauth_token[\s=:]+/i, '').replace(/^OAuth\s+/i, '').replace(/^["']|["';]+$/g, '');
@@ -109,10 +126,10 @@ handle('loginKey', async raw => { // человек вошёл в своём б�
   if (!r.ok) throw Error('SoundCloud ответил ошибкой ' + r.status + '. Попробуй позже.');
   const me = await r.json(); if (!me?.id) throw Error('SoundCloud не отдал профиль. Попробуй ещё раз.');
   if (helper && !helper.isDestroyed()) helper.destroy(); helper = null;
-  await sc.cookies.set({ url: SITE, domain: '.soundcloud.com', name: 'oauth_token', value: key, secure: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 365 * 86400 }); await sc.cookies.flushStore();
+  await saveKey(key);
   return true;
 });
-handle('logout', async () => { if (helper && !helper.isDestroyed()) helper.destroy(); helper = null; await sc.clearStorageData(); return true; });
+handle('logout', async () => { if (helper && !helper.isDestroyed()) helper.destroy(); helper = null; keyMem = null; keyBad = false; try { fs.unlinkSync(keyFile()); } catch {} await sc.clearStorageData(); return true; });
 handle('check', async () => {
   if (helper && !helper.isDestroyed()) { helper.show(); helper.reload(); } else siteWindow({ parent: win, title: 'SoundCloud' }).loadURL(SITE + '/discover').catch(() => {});
   return true;

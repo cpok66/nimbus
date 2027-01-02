@@ -1,7 +1,7 @@
 {
-  "version": "1.13.0",
-  "file": "nimbus-1.13.0.asar",
-  "sha256": "f397ea2440bb6122f11168d442cdfe36caf478c23938341d08531812a120ec2e",
+  "version": "1.14.0",
+  "file": "nimbus-1.14.0.asar",
+  "sha256": "bd7da963932e53bcfd64d2a6ce0e29684aebad9bc8407d1228691b48529da718",
   "shell": "1.4.0",
-  "notes": "Общие лайки с SoundCloud"
+  "notes": "Вход не слетает, вкладка «Для меня»"
 }
