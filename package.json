@@ -1,7 +1,7 @@
 {
   "name": "nimbus-music",
   "productName": "Nimbus",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "author": "cpok66",
   "description": "Плеер для SoundCloud",
   "main": "src/boot.js",

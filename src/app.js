@@ -278,12 +278,14 @@ function likeBtn(t) {
     e.stopPropagation(); const add = !liked.has(t.id);
     if (!real() && !add && !isOwnLike(t.id)) return toast('Этот лайк стоит в SoundCloud, убрать его можно на сайте', ['Открыть сайт', () => call('open', t.permalink_url)]);
     b.disabled = true;
-    try { if (isOwnLike(t.id) && !add) { own.likes = own.likes.filter(x => x.id !== t.id); keep(); } else if (!real()) { own.likes.unshift(slim(t)); keep(); }
-      if (real() && !(isOwnLike(t.id) && add)) try { await api(add ? 'PUT' : 'DELETE', '/users/' + me.id + '/track_likes/' + t.id); }
-        catch (err) { if (!add || err.status !== 403) throw err; own.likes.unshift(slim(t)); keep(); if (!likeBtn.told) { likeBtn.told = true; toast('SoundCloud не принял лайк, поэтому сохранил его в Nimbus'); } }
+    Sync.touch(t.id, add);
+    try {
+      if (!real()) { if (add) own.likes.unshift(slim(t)); else own.likes = own.likes.filter(x => x.id !== t.id); keep(); }
+      else try { await api(add ? 'PUT' : 'DELETE', '/users/' + me.id + '/track_likes/' + t.id); Sync.forget(t.id); }
+        catch (err) { if (!add && err.status === 404) Sync.forget(t.id); else { Sync.later(t, add); if (!likeBtn.told) { likeBtn.told = true; toast('SoundCloud сейчас не принял лайк. Запомнил его и отправлю позже'); } } }
       add ? liked.add(t.id) : liked.delete(t.id); drawSide();
       document.querySelectorAll('.like[data-id="' + t.id + '"]').forEach(x => { x.classList.toggle('on', add); x.title = x.ariaLabel = add ? 'Убрать лайк' : 'Лайк'; });
-    } catch (err) { fail(err); }
+    } catch (err) { Sync.touch(t.id); fail(err); }
     b.disabled = false;
   }, 'like i' + (on ? ' on' : ''));
   b.dataset.id = t.id; return b;
@@ -403,12 +405,12 @@ const pages = {
     const list = [...own.likes], my = view, sub = el('span', { className: 'dim' }), btn = el('button', { className: 'btn sec', textContent: 'Показать ещё', hidden: true });
     let next = me && '/users/' + me.id + '/track_likes?limit=100', busy = null, box = null;
     const label = () => { sub.textContent = tracksN(list.length) + (next ? ', это не все' : ''); btn.hidden = !next; };
-    const more = () => busy ||= (async () => { btn.disabled = true; try { const d = await get(next); if (my !== view) return; for (const x of d.collection || []) if (x.track && !list.some(t => t.id === x.track.id)) { liked.add(x.track.id); list.push(x.track); box?.add(x.track); } next = d.next_href; } catch (e) { fail(e); return false; } finally { btn.disabled = false; busy = null; label(); } })();
+    const more = () => busy ||= (async () => { btn.disabled = true; try { const d = await get(next); if (my !== view) return; for (const x of d.collection || []) if (x.track && !Sync.gone(x.track.id) && !list.some(t => t.id === x.track.id)) { liked.add(x.track.id); list.push(x.track); box?.add(x.track); } next = d.next_href; } catch (e) { fail(e); return false; } finally { btn.disabled = false; busy = null; label(); } })();
     const all = async () => { while (next && my === view) if (await more() === false) break; };
     btn.onclick = more; if (next) await more(); label(); tintPage(list[0]); box = trackList(list, { tools: true, filter: true, onFilter: all });
     renew(own.likes).then(n => { if (n && box.isConnected) box.redraw(); }).catch(() => {});
     new IntersectionObserver(e => { if (e[0].isIntersecting && next) more(); }, { root: $('#main'), rootMargin: '700px' }).observe(btn);
-    return [...head({ title: 'Лайки', likes: true }, sub, list), box, btn, !list.length && empty(me ? 'Лайков нет, или они скрыты в профиле.' : 'Нажми на сердечко у любого трека, и он появится тут.', !me && 'Подключить мой SoundCloud', () => go('login'))].filter(Boolean);
+    return [...head({ title: 'Лайки', likes: true }, sub, list), Sync.bar(), box, btn, !list.length && empty(me ? 'Лайков нет, или они скрыты в профиле.' : 'Нажми на сердечко у любого трека, и он появится тут.', !me && 'Подключить мой SoundCloud', () => go('login'))].filter(Boolean);
   },
   async login() {
     const inp = el('input', { className: 'field', placeholder: 'soundcloud.com/твой-ник', ariaLabel: 'Ссылка на профиль' }), msg = el('div', { className: 'bad' }), b = el('button', { className: 'btn', textContent: 'Подключить' });
@@ -556,11 +558,11 @@ async function loadMine() {
   mine = [...all.values()]; drawSide();
 }
 async function loadMe() {
-  me = null; liked = new Set(own.likes.map(t => t.id)); mine = []; let site = await call('logged'); const id = store.get('profile');
+  Sync.reset(); me = null; liked = new Set(own.likes.map(t => t.id)); mine = []; let site = await call('logged'); const id = store.get('profile');
   if (site || id) {
     if (site) try { me = await get('/me'); } catch (e) { if (e.status !== 401) throw e; await call('logout'); site = false; toast('Вход в SoundCloud закончился', ['Войти снова', () => go('login')]); if (!id) return drawSide(); }
     if (!site) me = { ...await get('/users/' + id), guest: true }; drawSide();
-    await Promise.allSettled([loadMine(), site && get('/me/track_likes/ids', { limit: 5000 }).then(d => { (d.collection || []).forEach(i => liked.add(i)); })]);
+    await Promise.allSettled([loadMine(), Sync.pull()]); Sync.run();
     if (current === 'home') go('home', undefined, 1);
     document.querySelectorAll('.like').forEach(b => b.classList.toggle('on', liked.has(+b.dataset.id)));
   }
@@ -582,6 +584,63 @@ function accountPage() { // что даёт подписка, видно по н
   return [el('div', { className: 'imp' }, el('h1', { textContent: me.username }), el('div', { className: 'dim', textContent: 'Ты вошёл в SoundCloud. Подписка: ' + planOf(me) + '.' }), res, el('div', {}, b, ' ', el('button', { className: 'btn sec', textContent: 'Выйти', onclick: signOut })))];
 }
 async function signOut() { try { store.set('profile', null); await call('logout'); kept.clear(); loginAt = Date.now(); await loadMe(); go('home'); } catch (e) { fail(e); } }
+
+// ---------- общие лайки с SoundCloud ----------
+// Из SoundCloud сюда: список лайков перечитывается сам. Отсюда в SoundCloud: лайки, которые лежат только в Nimbus, уходят по одному.
+const Sync = (() => {
+  const fresh = new Map(), bad = new Set(); let busy = null, at = 0, note = '', wait4 = 0, line = null;
+  const gone = id => (own.unlikes || []).includes(id);
+  const touch = (id, add) => add === undefined ? fresh.delete(id) : fresh.set(id, { add, at: Date.now() });
+  const forget = id => { const n = own.likes.length + (own.unlikes?.length || 0); own.likes = own.likes.filter(x => x.id !== id); if (own.unlikes) own.unlikes = own.unlikes.filter(x => x !== id); if (n !== own.likes.length + (own.unlikes?.length || 0)) keep(); };
+  const later = (t, add) => { const had = own.likes.some(x => x.id === t.id); own.likes = own.likes.filter(x => x.id !== t.id); own.unlikes = (own.unlikes || []).filter(x => x !== t.id); if (add) own.likes.unshift(slim(t)); else if (!had || real()) own.unlikes.push(t.id); keep(); };
+  const waiting = () => real() ? own.likes.filter(t => !bad.has(t.id)).length + (own.unlikes?.length || 0) : 0;
+  const clock = () => new Date(at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+  const paint = () => { if (!line?.isConnected) return; line.textContent = note || (!me ? 'Лайки пока только в Nimbus.' : me.guest ? 'Лайки из SoundCloud приходят сюда. Чтобы лайки отсюда уходили в SoundCloud, войди в аккаунт.' : waiting() ? 'Ждут отправки в SoundCloud: ' + waiting() + '.' : at ? 'Лайки такие же, как в SoundCloud. Проверено в ' + clock() + '.' : ''); };
+
+  async function serverIds() {
+    const ids = new Set(); let u = me.guest ? '/users/' + me.id + '/track_likes?limit=200' : '/me/track_likes/ids?limit=5000';
+    for (let i = 0; u && i < 25; i++) { const d = await api('GET', u); if (!Array.isArray(d.collection)) throw Error('SoundCloud не отдал лайки.'); d.collection.forEach(x => { const id = x?.track?.id ?? x; if (typeof id === 'number') ids.add(id); }); u = d.next_href; }
+    return ids;
+  }
+  async function pull() {
+    if (!me) return null; const who = me.id, ids = await serverIds(); if (me?.id !== who) return null;
+    const next = new Set([...ids].filter(i => !gone(i))); own.likes.forEach(t => next.add(t.id));
+    for (const [id, f] of fresh) if (Date.now() - f.at > 120e3) fresh.delete(id); else f.add ? next.add(id) : next.delete(id); // только что нажатое важнее ответа сервера
+    const diff = next.size !== liked.size || [...next].some(i => !liked.has(i)), first = !at; liked = next; at = Date.now();
+    if (diff) {
+      for (const k of kept.keys()) if (k.includes('/track_likes')) kept.delete(k); drawSide();
+      document.querySelectorAll('.like').forEach(b => { const on = liked.has(+b.dataset.id); b.classList.toggle('on', on); b.title = b.ariaLabel = on ? 'Убрать лайк' : 'Лайк'; });
+      if (!first && current === 'likes' && $('#main').scrollTop < 60) go('likes', undefined, 1);
+    }
+    paint(); return ids;
+  }
+  async function push(ids) {
+    const who = me.id, sent = [], todo = [...own.likes].reverse().filter(t => !bad.has(t.id)), off = [...(own.unlikes || [])], all = todo.length + off.length; let n = 0;
+    const step = async (method, id) => { await api(method, '/users/' + who + '/track_likes/' + id); await wait(1200); }; // не спешим, чтобы SoundCloud не решил, что это спам
+    for (const id of off) { if (!real() || me.id !== who) return; if (!gone(id)) continue; note = 'Отправляю в SoundCloud: ' + ++n + ' из ' + all; paint(); if (ids.has(id)) try { await step('DELETE', id); } catch (e) { if (e.status !== 404) throw e; } if (gone(id)) forget(id); }
+    for (const t of todo) { // сначала старые, чтобы порядок остался тем же
+      if (!real() || me.id !== who) return; if (!isOwnLike(t.id)) continue; note = 'Отправляю в SoundCloud: ' + ++n + ' из ' + all; paint();
+      if (ids.has(t.id)) { forget(t.id); continue; }
+      try { await step('PUT', t.id); sent.push(t.id); } catch (e) { if (e.status !== 404) throw e; bad.add(t.id); } // трек удалили: лайк остаётся в Nimbus
+    }
+    if (!sent.length) return; const now = await serverIds(); let ok = 0; // из Nimbus убираем только то, что точно дошло
+    for (const id of sent) if (now.has(id) && isOwnLike(id)) { touch(id, true); forget(id); ok++; } else if (!now.has(id)) bad.add(id);
+    if (ok) toast(plural(ok, 'лайк ушёл', 'лайка ушли', 'лайков ушли') + ' в SoundCloud');
+  }
+  function run(hand) {
+    if (!me || (!hand && Date.now() < wait4)) return busy; if (hand) bad.clear();
+    return busy ||= (async () => {
+      note = hand ? 'Сверяю лайки…' : ''; paint();
+      try { const ids = await pull(); if (ids && waiting()) { await push(ids); note = ''; await pull(); } }
+      catch (e) { wait4 = Date.now() + 15 * 60e3; if (hand || (e.status === 403 && !run.told)) { run.told = true; fail(e); } }
+    })().finally(() => { busy = null; note = ''; paint(); });
+  }
+  const bar = () => { line = el('span', { role: 'status' }); setTimeout(paint);
+    return el('div', { className: 'syncbar dim' }, icon('repeat'), line, me ? el('button', { className: 'lnk', textContent: 'Сверить сейчас', onclick: () => run(true) }) : '', !real() ? el('button', { className: 'lnk', textContent: 'Войти', onclick: () => go('login') }) : ''); };
+  const soon = () => { if (me && !document.hidden && Date.now() - at > 60e3) run(); };
+  addEventListener('focus', soon); setInterval(() => { if (Date.now() - at > 5 * 60e3) run(); }, 60e3);
+  return { run, pull, touch, forget, later, gone, bar, reset() { at = 0; wait4 = 0; fresh.clear(); bad.clear(); } };
+})();
 
 // ---------- перенос из Spotify ----------
 const importer = (() => {

@@ -25,3 +25,4 @@ body.soft .lcard{background:color-mix(in srgb,var(--now) 70%,#0d0d0e)}body.soft 
 #fx,#drift{transition:opacity .6s}#fx{opacity:.8}.rest #fx,.rest #drift{opacity:0}
 #shade{position:fixed;inset:0;background:#000;z-index:30;pointer-events:none}
 .imp ol.steps{margin:4px 0;padding-left:22px;display:block;list-style:decimal;max-width:660px}.imp ol.steps li{display:list-item;padding:5px 0;border:0;line-height:1.5}.steps li::marker{color:var(--dim)}.steps .lnk{color:var(--text);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.syncbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:0 0 18px;font-size:14px}.syncbar svg{width:18px;height:18px;flex:none}.syncbar .lnk{color:var(--text);font-weight:600}

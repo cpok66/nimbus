@@ -1,7 +1,7 @@
 {
-  "version": "1.12.0",
-  "file": "nimbus-1.12.0.asar",
-  "sha256": "4cbee2b176914334eb95c4b983d2c1dd03fc89306434d66cf6c8cea7ac678aa3",
+  "version": "1.13.0",
+  "file": "nimbus-1.13.0.asar",
+  "sha256": "f397ea2440bb6122f11168d442cdfe36caf478c23938341d08531812a120ec2e",
   "shell": "1.4.0",
-  "notes": "Вход в SoundCloud и проверка Go+"
+  "notes": "Общие лайки с SoundCloud"
 }
